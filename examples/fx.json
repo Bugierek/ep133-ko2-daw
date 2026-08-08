@@ -1,0 +1,28 @@
+{
+  "schema": "ep.project.v1",
+  "metadata": {"_comment": "fx_settings round-trip in isolation: master FX type + params, output compressor, sidechain routing. unsafeFabricate is test-only -- see project-format.md safety invariant 3 (never fabricate a settings/fx_settings member against real hardware; this fixture never touches a device)."},
+  "pads": [],
+  "patterns": [
+    {"id": "A01", "bars": 1, "events": []},
+    {"id": "B01", "bars": 1, "events": []},
+    {"id": "C01", "bars": 1, "events": []},
+    {"id": "D01", "bars": 1, "events": []}
+  ],
+  "scenes": [{"groupPatterns": [1, 1, 1, 1]}],
+  "song": [1],
+  "fxSettings": {
+    "type": "reverb",
+    "parameters": {"x": 0.55, "y": 0.2},
+    "outputCompressor": {"drive": 0.1, "speed": 0.5},
+    "sidechain": {
+      "length": 0.3,
+      "shape": 0.6,
+      "routing": {
+        "A": {"destination": false, "sourcePads": []},
+        "B": {"destination": true, "sourcePads": [1, 5, 9]},
+        "C": {"destination": false, "sourcePads": []},
+        "D": {"destination": false, "sourcePads": []}
+      }
+    }
+  }
+}

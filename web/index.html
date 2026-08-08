@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KO2 DAW — control MVP</title>
+<style>
+  body { font-family: -apple-system, sans-serif; background: #111; color: #eee; padding: 20px; }
+  h1 { font-size: 18px; }
+  section { margin-bottom: 24px; padding: 12px; border: 1px solid #333; border-radius: 8px; }
+  h2 { font-size: 14px; text-transform: uppercase; color: #999; margin-top: 0; }
+  /* Layout mirrors TE's own EP Sample Tool: a group-select column (A-D) on
+     the left, one shared 4x3 keypad grid on the right (7-8-9 / 4-5-6 /
+     1-2-3 / .-0-ENTER) — see references/repos/ep_133_sample_tool/zoom_in.png.
+     Archive pad numbers (used by the API/decoder) are NOT the same as these
+     physical labels; see core/live_midi.py's PAD_NOTE_OFFSET table. */
+  #keypad-wrap { display: flex; gap: 20px; align-items: flex-start; }
+  #group-select { display: flex; flex-direction: column; gap: 8px; }
+  button.group-btn {
+    width: 44px; height: 44px; border-radius: 6px; border: 1px solid #555;
+    background: #222; color: #eee; font-weight: bold; font-size: 16px;
+  }
+  button.group-btn.selected { background: #e0562f; border-color: #e0562f; }
+  .pad-grid { display: grid; grid-template-columns: repeat(3, 56px); gap: 8px; }
+  button.pad {
+    width: 56px; height: 56px; border-radius: 6px; border: 1px solid #555;
+    background: #222; color: #eee; cursor: pointer; font-size: 15px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  button.pad .archive { font-size: 9px; color: #888; margin-top: 2px; }
+  button.pad:active, button.pad.on { background: #4caf50; }
+  button.pad.from-device, button.group-btn.from-device { background: #2f7de0 !important; border-color: #2f7de0 !important; }
+  button.pad.active-on-device { outline: 3px solid #2f7de0; outline-offset: 1px; }
+  #debug-banner { display: none; background: #b00020; color: #fff; padding: 10px; border-radius: 6px; margin-bottom: 16px; font-weight: bold; }
+  #device-feed { font-family: monospace; font-size: 12px; background: #000; padding: 8px; border-radius: 4px; height: 140px; overflow-y: auto; }
+  #device-feed div { color: #7fd0ff; }
+  button { cursor: pointer; }
+  #status { font-family: monospace; white-space: pre-wrap; background: #000; padding: 8px; border-radius: 4px; min-height: 20px; }
+  .row { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+  input[type=range] { width: 200px; }
+  #project-summary { font-family: monospace; font-size: 12px; white-space: pre-wrap; background: #000; padding: 8px; border-radius: 4px; max-height: 300px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>KO2 DAW — live control MVP</h1>
+<div id="debug-banner"></div>
+
+<section>
+  <h2>Connection</h2>
+  <div class="row">
+    <button id="connect">Connect MIDI</button>
+    <button id="identity">Get identity</button>
+  </div>
+  <div id="status">not connected</div>
+</section>
+
+<section>
+  <h2>Pads (click = note-on/off on the real device)</h2>
+  <div id="keypad-wrap">
+    <div id="group-select"></div>
+    <div class="pad-grid" id="pad-grid"></div>
+  </div>
+</section>
+
+<section>
+  <h2>Transport</h2>
+  <div class="row">
+    <label>BPM</label>
+    <input type="number" id="bpm" min="40" max="399" value="120" style="width:70px">
+    <button id="start">▶ Start</button>
+    <button id="stop">■ Stop</button>
+    <button id="continue">⏵ Continue</button>
+  </div>
+  <p style="font-size:12px;color:#999;margin:4px 0 0">
+    Requires the device set to external clock-in (SHIFT+ERASE code 101) — otherwise Start/Stop are ignored by the sequencer.
+    For correct pad lighting during playback (below), click "Read + decode project" once first — it arms the pad-attribution
+    schedule; Start itself doesn't re-read the project, so it stays fast every time.
+  </p>
+</section>
+
+<section>
+  <h2>Knob X / Knob Y (CC12 / CC13)</h2>
+  <p style="font-size:12px;color:#999;margin:0 0 8px">
+    The physical X/Y knobs do ~20 different things depending on device screen (FX params,
+    input gain, tempo, trim, loop length, chop points...), but TE's own OS 2.5 changelog only
+    documents CC12/13 as driving FX param X/Y — the manual never mentions any other function
+    being MIDI-reachable, so these are most likely FX-only over MIDI, not a live mirror of the
+    knob. Not 100% confirmed yet; the device also doesn't broadcast which screen it's on, so if
+    it turns out to mirror the knob, a blind CC nudge could land somewhere unexpected. Keep the
+    device on the FX screen when using these until that's verified on hardware.
+  </p>
+  <div class="row">
+    <label>X (CC12)</label>
+    <input type="range" id="cc12" min="0" max="127" value="64">
+    <span id="cc12-val">64</span>
+  </div>
+  <div class="row">
+    <label>Y (CC13)</label>
+    <input type="range" id="cc13" min="0" max="127" value="64">
+    <span id="cc13-val">64</span>
+  </div>
+</section>
+
+<section>
+  <h2>From the device (live feedback)</h2>
+  <p style="font-size:12px;color:#999;margin:0 0 8px">
+    Reflects what the device itself sends back — pad presses, knob moves, playback note-out.
+    Pads/groups above flash blue when the device reports them, independent of anything you clicked.
+  </p>
+  <div id="device-feed"></div>
+</section>
+
+<section>
+  <h2>Sample audition (raw slot playback, no envelope/trim)</h2>
+  <div class="row">
+    <input type="number" id="slot" min="1" max="999" value="1" style="width:80px">
+    <button id="audition">▶ Audition slot</button>
+  </div>
+</section>
+
+<section>
+  <h2>Read + decode a project (read-only)</h2>
+  <div class="row">
+    <input type="number" id="project-num" min="1" max="9" value="1" style="width:80px">
+    <button id="read-project">Read + decode project</button>
+  </div>
+  <div id="project-summary"></div>
+</section>
+
+<script>
+const statusEl = document.getElementById('status');
+function setStatus(text) { statusEl.textContent = typeof text === 'string' ? text : JSON.stringify(text, null, 2); }
+
+async function post(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: body ? {'Content-Type': 'application/json'} : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json();
+  if (!data.ok) setStatus('ERROR: ' + data.error);
+  return data;
+}
+
+document.getElementById('connect').onclick = async () => {
+  const data = await post('/api/connect', {});
+  if (data.ok) setStatus(data);
+};
+
+document.getElementById('identity').onclick = async () => {
+  setStatus('requesting identity...');
+  const res = await fetch('/api/identity');
+  const data = await res.json();
+  setStatus(data.ok ? data.identity : 'ERROR: ' + data.error);
+};
+
+function bpm() { return parseFloat(document.getElementById('bpm').value) || 120.0; }
+document.getElementById('start').onclick = () => post('/api/transport/start', {bpm: bpm()});
+document.getElementById('stop').onclick = () => post('/api/transport/stop', {});
+document.getElementById('continue').onclick = () => post('/api/transport/continue', {bpm: bpm()});
+
+for (const [id, cc] of [['cc12', 12], ['cc13', 13]]) {
+  const slider = document.getElementById(id);
+  const label = document.getElementById(id + '-val');
+  slider.oninput = () => {
+    label.textContent = slider.value;
+    post(`/api/cc/${cc}`, {value: parseInt(slider.value, 10)});
+  };
+}
+
+document.getElementById('audition').onclick = async () => {
+  const slot = document.getElementById('slot').value;
+  setStatus(`auditioning slot ${slot}...`);
+  const data = await post(`/api/audition/${slot}`, {});
+  if (data.ok) setStatus(data.result);
+};
+
+document.getElementById('read-project').onclick = async () => {
+  const n = document.getElementById('project-num').value;
+  document.getElementById('project-summary').textContent = `reading project ${n}...`;
+  const res = await fetch(`/api/project/${n}`);
+  const data = await res.json();
+  if (!data.ok) { document.getElementById('project-summary').textContent = 'ERROR: ' + data.error; return; }
+  const p = data.project;
+  const assigned = p.pads.filter(pad => pad.slot !== 0);
+  const summary = {
+    sizeBytes: data.size,
+    bpm: p.settings ? p.settings.bpm : null,
+    fx: p.fxSettings ? p.fxSettings.type : null,
+    scenes: p.scenes ? p.scenes.length : 0,
+    song: p.song || [],
+    assignedPads: assigned.length,
+    patternsWithEvents: p.patterns.filter(pat => pat.events.length).length,
+    totalPatterns: p.patterns.length,
+  };
+  document.getElementById('project-summary').textContent = JSON.stringify(summary, null, 2);
+};
+
+// Matches TE's own EP Sample Tool layout (references/repos/ep_133_sample_tool/zoom_in.png):
+// one shared 4x3 keypad, group chosen separately on the left. Physical label
+// -> archive pad number per midi-reference.md's pad map (core/live_midi.py's
+// PAD_NOTE_OFFSET table, inverted).
+const KEYPAD_ROWS = [
+  ['7', '8', '9'],
+  ['4', '5', '6'],
+  ['1', '2', '3'],
+  ['.', '0', 'ENTER'],
+];
+const PHYSICAL_TO_ARCHIVE = {
+  '7': 1, '8': 2, '9': 3,
+  '4': 4, '5': 5, '6': 6,
+  '1': 7, '2': 8, '3': 9,
+  '.': 10, '0': 11, 'ENTER': 12,
+};
+
+let selectedGroup = 'A';
+
+const groupSelectEl = document.getElementById('group-select');
+const groupButtons = {};
+for (const group of ['A', 'B', 'C', 'D']) {
+  const btn = document.createElement('button');
+  btn.className = 'group-btn' + (group === selectedGroup ? ' selected' : '');
+  btn.textContent = group;
+  btn.onclick = () => {
+    selectedGroup = group;
+    for (const g in groupButtons) groupButtons[g].classList.toggle('selected', g === group);
+  };
+  groupButtons[group] = btn;
+  groupSelectEl.appendChild(btn);
+}
+
+const padGridEl = document.getElementById('pad-grid');
+const padButtonsByArchive = {};
+for (const row of KEYPAD_ROWS) {
+  for (const label of row) {
+    const archiveNum = PHYSICAL_TO_ARCHIVE[label];
+    const btn = document.createElement('button');
+    btn.className = 'pad';
+    btn.innerHTML = `${label}<span class="archive">p${String(archiveNum).padStart(2, '0')}</span>`;
+    const trigger = () => {
+      btn.classList.add('on');
+      post(`/api/pad/${selectedGroup}/${archiveNum}/on`, {velocity: 100});
+    };
+    const release = () => {
+      btn.classList.remove('on');
+      post(`/api/pad/${selectedGroup}/${archiveNum}/off`, {});
+    };
+    btn.onmousedown = trigger;
+    btn.onmouseup = release;
+    btn.onmouseleave = release;
+    padButtonsByArchive[archiveNum] = btn;
+    padGridEl.appendChild(btn);
+  }
+}
+
+// --- Live feedback from the device (separate from anything we clicked) ---
+const feedEl = document.getElementById('device-feed');
+function logFeed(text) {
+  const line = document.createElement('div');
+  line.textContent = text;
+  feedEl.appendChild(line);
+  while (feedEl.children.length > 100) feedEl.removeChild(feedEl.firstChild);
+  feedEl.scrollTop = feedEl.scrollHeight;
+}
+
+let lastEventSeq = 0;
+// Tracks which pad button currently shows the persistent "active on device"
+// outline per group, so a new selection in that group clears the old one --
+// mirrors the device's own per-group active-pad cursor (see
+// core.live_midi.parse_metadata_event / _fid_to_pad).
+const activeButtonByGroup = {A: null, B: null, C: null, D: null};
+
+async function pollEvents() {
+  try {
+    const res = await fetch(`/api/events?since=${lastEventSeq}`);
+    const data = await res.json();
+    if (!data.ok) return;
+    for (const ev of data.events) {
+      lastEventSeq = ev.seq;
+      if (ev.type === 'note_on' || ev.type === 'note_off') {
+        // Momentary "currently pressed" flash -- only fires for pads with a
+        // sample assigned (an empty pad emits no note at all). Cleared on
+        // note_off, unlike the persistent selection outline below.
+        const on = ev.type === 'note_on';
+        if (ev.group && ev.archivePad) {
+          const groupBtn = groupButtons[ev.group];
+          const padBtn = padButtonsByArchive[ev.archivePad];
+          if (groupBtn) groupBtn.classList.toggle('from-device', on);
+          if (padBtn) padBtn.classList.toggle('from-device', on);
+          if (on) logFeed(`pad ${ev.group}${String(ev.archivePad).padStart(2, '0')} (key "${ev.physicalLabel}") note ${ev.note} vel ${ev.velocity}`);
+        } else if (on) {
+          logFeed(`note ${ev.note} (outside pad range) vel ${ev.velocity}`);
+        }
+      } else if (ev.type === 'pad_selected') {
+        // Fires on every pad press regardless of whether a sample is loaded
+        // (an empty pad emits no MIDI note at all, only this) -- this is the
+        // only reliable "a pad was pressed" signal for empty pads. Lights
+        // both the pad (persistent, until a different pad in this group is
+        // selected) and the bank/group button (brief pulse, every press).
+        const prev = activeButtonByGroup[ev.group];
+        if (prev) prev.classList.remove('active-on-device');
+        const btn = padButtonsByArchive[ev.archivePad];
+        if (btn) { btn.classList.add('active-on-device'); activeButtonByGroup[ev.group] = btn; }
+        const groupBtn = groupButtons[ev.group];
+        if (groupBtn) {
+          groupBtn.classList.add('from-device');
+          setTimeout(() => groupBtn.classList.remove('from-device'), 400);
+        }
+        logFeed(`selected ${ev.group}${String(ev.archivePad).padStart(2, '0')} (key "${ev.physicalLabel}") on project ${ev.project}`);
+      } else if (ev.type === 'control_change') {
+        logFeed(`CC${ev.control} = ${ev.value}`);
+      } else if (ev.type === 'debug_frame') {
+        const banner = document.getElementById('debug-banner');
+        banner.style.display = 'block';
+        banner.textContent = `⚠ DEVICE DEBUG FRAME: ${ev.text} — stop all FILE traffic, power-cycle before further work`;
+        logFeed(`DEBUG FRAME: ${ev.text}`);
+      } else if (ev.type === 'metadata_updated') {
+        logFeed(`metadata on fid ${ev.nodeFid}: ${JSON.stringify(ev.metadata || ev.rawHex)}`);
+      } else {
+        logFeed(`${ev.type}: ${ev.raw || ''}`);
+      }
+    }
+  } catch (e) { /* server not up yet; ignore and retry */ }
+}
+setInterval(pollEvents, 120);
+</script>
+</body>
+</html>

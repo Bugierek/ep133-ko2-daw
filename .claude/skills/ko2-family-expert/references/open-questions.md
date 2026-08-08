@@ -13,7 +13,7 @@ actively being closed via community contributions.
 |---|---:|---:|---|
 | pad record (27B × 48) | 96% | 90% | byte 25 (inert), legato overlap, time-mode 2, trim-start width (u24 vs u32 dispute) |
 | pattern member | 95% | 90% | header bytes 0/3, flag-byte values (playback-inert) |
-| settings (222/224B) | 90% | 70% | bytes 0–3, 8–23, scale/root offsets (may be global, not per-project) |
+| settings (222/224B) | 90% | 70% | bytes 0–3, 8–23 (also candidate swing storage, per-project since OS 2.0), scale/root byte-level meaning at 220-223 (scope confirmed per-project by TE's OS 2.5 notes; exact bytes still unmapped) |
 | scenes (712B) | 94% | 85% | header internals, remaining trailer flags, per-scene group mutes |
 | fx_settings (160B) | 80% | 65% | byte 4 sidechain enable/mode, bytes 8–11, unused param-bank slots |
 | **byte-weighted total** | **~85%** | **~70%** | |
@@ -31,9 +31,19 @@ actively being closed via community contributions.
   SONG-mode UI transport, never by external transport. (An earlier "last
   counted scene" theory was a misread — the cursor happened to rest on the
   last-created scene in every prior capture.)
-- **Swing/timing** — resolved as global, not stored in the project archive
-  at all (three byte-identical archives across swing moves) — bake swing
-  into note ticks instead of looking for a project-level field.
+- **Swing/timing is per-project, not global — this skill previously had it
+  backwards.** TE's own official OS changelog
+  (`teenage.engineering/downloads/ep-133`, fetched 2026-08-08) states plainly
+  under OS 2.0: **"made swing a project setting instead of a global
+  setting,"** and OS 2.0.2 fixes "Swing was not updated when loading a new
+  project" — both confirm swing has been project-scoped since OS 2.0. The
+  "resolved as global" claim below was `ep-series-sysex`'s own capture
+  evidence (three byte-identical archives across swing moves), which was
+  either captured pre-2.0 or missed the actual storage location. **Do not
+  bake swing into note ticks** as the previous guidance said — find where in
+  `settings` (bytes 0-3 or 8-23, both currently "unknown, all 0 in corpus")
+  it actually lives instead, via the diff method: change swing on-device,
+  save, diff two otherwise-identical projects.
 - **FILE delete opcode** — confirmed `0x06 <fid>`, not `0x06 0x02` as some
   older secondary references show.
 - **Direction/counter byte** — deprioritized; not needed for any known
@@ -48,11 +58,22 @@ meanings (device writes 0/6/8/31/255) are unknown; flag 255 as an accent
 floods over MIDI.
 
 **settings member:** bytes 0–3 and 8–23 (all zero in corpus — version/
-header, quantize, input-gain candidates). Scale/root scope question — TE's
-own tutorial places scale & key at the *system/global* level, not
-per-project, contradicting an earlier claim; member size itself is
-inconsistent (222 vs 224B) across captures. Resolve scope before decoding:
-change scale, save, diff two projects.
+header, quantize, input-gain candidates; byte range 8-23 is also now the
+prime suspect for swing storage, see the swing correction above). Member
+size itself is inconsistent (222 vs 224B) across captures.
+
+**Scale/root scope — resolved the opposite way from this skill's earlier
+claim.** TE's own official OS 2.5 changelog
+(`teenage.engineering/downloads/ep-133`, fetched 2026-08-08) states under
+Keys mode: **"Scale and key are now saved per project"** (changed alongside
+"New scale/key selection: Hold KEYS + turn X knob for key, Y knob for
+scale," plus three new scales added: Blues, Harmonic Minor, Melodic Minor).
+This directly resolves the disputed bytes 220–223 region (`[0,1]` on 2.5.1,
+`[0,2]` on 2.0.5) as a strong candidate for scale+key, not global-only as
+previously guessed from an older TE tutorial — the tutorial likely predated
+this OS 2.5 change. Still needs a byte-level diff to confirm which of the
+two bytes is scale vs. key and what the enum values mean, but the *scope*
+question (project vs. global) is now settled by TE's own release notes.
 
 **scenes/song:** header internals (`[0,0,0,0,0,4,4]`), remaining trailer
 zeros (repeat/loop flags?), whether per-scene group mutes exist (current

@@ -1,0 +1,18 @@
+{
+  "schema": "ep.project.v1",
+  "metadata": {"_comment": "Every group (A-D) has a real assigned pad and a pattern with at least one event -- isolates cross-group decode (group-keyed member names, per-group pattern IDs) from single-group cases."},
+  "pads": [
+    {"group": "A", "pad": 1, "slot": 10, "trimEnd": 1000, "amplitude": 100, "release": 255, "playMode": 0, "rootNote": 60},
+    {"group": "B", "pad": 2, "slot": 20, "trimEnd": 1000, "amplitude": 100, "release": 255, "playMode": 0, "rootNote": 60},
+    {"group": "C", "pad": 3, "slot": 30, "trimEnd": 1000, "amplitude": 100, "release": 255, "playMode": 0, "rootNote": 60},
+    {"group": "D", "pad": 4, "slot": 40, "trimEnd": 1000, "amplitude": 100, "release": 255, "playMode": 0, "rootNote": 60}
+  ],
+  "patterns": [
+    {"id": "A01", "bars": 1, "events": [{"tick": 0, "pad": 1, "note": 60, "velocity": 100, "duration": 12}]},
+    {"id": "B01", "bars": 1, "events": [{"tick": 0, "pad": 2, "note": 60, "velocity": 100, "duration": 12}]},
+    {"id": "C01", "bars": 1, "events": [{"tick": 0, "pad": 3, "note": 60, "velocity": 100, "duration": 12}]},
+    {"id": "D01", "bars": 1, "events": [{"tick": 0, "pad": 4, "note": 60, "velocity": 100, "duration": 12}]}
+  ],
+  "scenes": [{"groupPatterns": [1, 1, 1, 1]}],
+  "song": [1]
+}

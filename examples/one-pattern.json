@@ -1,0 +1,15 @@
+{
+  "schema": "ep.project.v1",
+  "metadata": {"_comment": "One pad, one pattern with a single note event and no automation -- the smallest playable case."},
+  "pads": [
+    {"group": "A", "pad": 1, "slot": 42, "trimEnd": 5000, "amplitude": 100, "release": 255, "playMode": 0, "rootNote": 60}
+  ],
+  "patterns": [
+    {"id": "A01", "bars": 1, "events": [{"tick": 0, "pad": 1, "note": 60, "velocity": 100, "duration": 12}]},
+    {"id": "B01", "bars": 1, "events": []},
+    {"id": "C01", "bars": 1, "events": []},
+    {"id": "D01", "bars": 1, "events": []}
+  ],
+  "scenes": [{"groupPatterns": [1, 1, 1, 1]}],
+  "song": [1]
+}

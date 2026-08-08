@@ -1,0 +1,20 @@
+{
+  "schema": "ep.project.v1",
+  "metadata": {"_comment": "Two scenes with different per-group pattern selections and time signatures -- isolates multi-scene decode (scenes member's 99-chunk table) from the single-scene default."},
+  "pads": [],
+  "patterns": [
+    {"id": "A01", "bars": 1, "events": [{"tick": 0, "pad": 1, "note": 60, "velocity": 100, "duration": 12}]},
+    {"id": "A02", "bars": 2, "events": [{"tick": 0, "pad": 2, "note": 60, "velocity": 100, "duration": 12}]},
+    {"id": "B01", "bars": 1, "events": []},
+    {"id": "B02", "bars": 1, "events": []},
+    {"id": "C01", "bars": 1, "events": []},
+    {"id": "C02", "bars": 1, "events": []},
+    {"id": "D01", "bars": 1, "events": []},
+    {"id": "D02", "bars": 1, "events": []}
+  ],
+  "scenes": [
+    {"groupPatterns": [1, 1, 1, 1], "timeSignature": [4, 4]},
+    {"groupPatterns": [2, 2, 2, 2], "timeSignature": [3, 4]}
+  ],
+  "song": [1, 2]
+}

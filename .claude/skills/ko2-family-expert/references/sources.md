@@ -20,6 +20,19 @@ on them for a write path.
   copying it. Treat this as the primary reference; other sources are useful
   for cross-checking or historical context.
 
+## Tier 1 — TE's own official documentation (user-facing features, not wire protocol)
+
+- **`teenage.engineering/downloads/ep-133`** (full OS changelog, 2.0 through
+  2.5.1) and **`teenage.engineering/guides/ep-133`** (user manual; local copy
+  at `docs/1064743.pdf`) — first-party, authoritative for *what a feature
+  does and when it shipped*, though it says nothing about wire-level byte
+  layout. Has directly corrected this skill twice already (swing scope,
+  scale/key scope — see `confirmed-protocol.md`), so treat it as
+  higher-confidence than the reverse-engineering corpus for user-facing
+  behavior claims specifically, and re-check it before trusting an RE-sourced
+  claim about *what* a control does (vs. how it's encoded on the wire, which
+  this doesn't cover).
+
 ## Tier 1 — Confirmed by 2+ independent sources
 
 These are cross-checked across independently-produced work and can be

@@ -1,0 +1,57 @@
+{
+  "schema": "ep.project.v1",
+  "metadata": {"_comment": "Everything at once: pads in every group, note events + automation, two scenes, a song list, settings, and fx_settings. unsafeFabricate is test-only (see project-format.md safety invariant 3) -- this fixture never touches a device, only the offline compiler."},
+  "pads": [
+    {"group": "A", "pad": 7, "slot": 100, "trimEnd": 7791, "amplitude": 96, "release": 255, "playMode": 0, "rootNote": 60},
+    {"group": "A", "pad": 10, "slot": 421, "trimEnd": 13699, "amplitude": 100, "release": 255, "playMode": 0, "rootNote": 60},
+    {"group": "B", "pad": 1, "slot": 200, "trimEnd": 4000, "amplitude": 100, "release": 200, "playMode": 1, "rootNote": 60},
+    {"group": "C", "pad": 5, "slot": 300, "trimEnd": 2000, "amplitude": 80, "release": 128, "playMode": 0, "rootNote": 48},
+    {"group": "D", "pad": 12, "slot": 400, "trimEnd": 9000, "amplitude": 100, "release": 255, "playMode": 0, "rootNote": 72}
+  ],
+  "patterns": [
+    {
+      "id": "A01", "bars": 2,
+      "events": [
+        {"tick": 0, "pad": 10, "note": 60, "velocity": 112, "duration": 36},
+        {"tick": 192, "pad": 7, "note": 60, "velocity": 96, "duration": 24},
+        {"tick": 384, "pad": 10, "note": 60, "velocity": 104, "duration": 36},
+        {"tick": 576, "pad": 7, "note": 60, "velocity": 96, "duration": 24}
+      ],
+      "automation": [
+        {"tick": 0, "parameterID": 0, "value": 8192},
+        {"tick": 384, "parameterID": 0, "value": 20480},
+        {"tick": 672, "parameterID": 0, "value": 32000}
+      ]
+    },
+    {"id": "A02", "bars": 1, "events": [{"tick": 0, "pad": 10, "note": 60, "velocity": 100, "duration": 12}]},
+    {"id": "B01", "bars": 1, "events": [{"tick": 0, "pad": 1, "note": 60, "velocity": 100, "duration": 96}]},
+    {"id": "B02", "bars": 1, "events": []},
+    {"id": "C01", "bars": 1, "events": [{"tick": 0, "pad": 5, "note": 55, "velocity": 90, "duration": 12}]},
+    {"id": "C02", "bars": 1, "events": []},
+    {"id": "D01", "bars": 4, "events": [{"tick": 0, "pad": 12, "note": 60, "velocity": 127, "duration": 12}]},
+    {"id": "D02", "bars": 1, "events": []}
+  ],
+  "scenes": [
+    {"groupPatterns": [1, 1, 1, 1], "timeSignature": [4, 4]},
+    {"groupPatterns": [2, 2, 2, 2], "timeSignature": [4, 4]}
+  ],
+  "song": [1, 2],
+  "settings": {
+    "bpm": 128.0,
+    "unsafeFabricate": true,
+    "groupFaders": [
+      {"group": "A", "parameter": 5, "baseValue": 0.75},
+      {"group": "B", "parameter": 4, "baseValue": 0.42}
+    ]
+  },
+  "fxSettings": {
+    "type": "delay",
+    "parameters": {"x": 0.3, "y": 0.7},
+    "outputCompressor": {"drive": 0.2, "speed": 0.6},
+    "sidechain": {
+      "length": 0.1,
+      "shape": 0.4,
+      "routing": {"A": {"destination": true, "sourcePads": [1, 2, 3]}}
+    }
+  }
+}

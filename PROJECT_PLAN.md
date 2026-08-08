@@ -41,6 +41,19 @@ invariants (debug-frame handling, scene group-reference requirement,
 slot write gating). Repeating here would just drift out of sync; the skill
 (`ko2-family-expert`) is the source of truth for these.
 
+**2026-08-08 addendum, hardware-verified:** the "single FILE lock" invariant
+above is stricter than it might read — it's not just about serializing two
+concurrent FILE clients. A **single** client issuing a FILE-protocol request
+(project read, identity, audition) while the sequencer is actively playing
+also wedged a real EP-133 into the `err lfs 6327` debug loop this session
+(recovered by power-cycle; see file-protocol.md's "FILE subsystem is
+globally single-threaded" warning). The Flask MVP (`app.py`/`core/`) now
+gates every FILE-protocol endpoint behind `live_midi.is_playing()`
+(`core/live_midi.py`, `app.py`'s `_refuse_if_playing`) — any future backend
+(including the Phase 3 sidecar) needs the equivalent guard: never issue a
+FILE session while transport is running, full stop, not just "don't overlap
+two FILE sessions."
+
 ---
 
 ## Phase 0 — Environment & first contact
@@ -52,34 +65,52 @@ offline test suite passes before writing any new code)*
 reference repo, that becomes the single source of truth for both UI
 metadata and validation.
 
-- [ ] Write a small script that parses `docs/project-json.md`,
-      `docs/midi-reference.md`, and `docs/coverage.md` (plus spot-checks
-      against the actual `epsysex` source) into `schema/ep133-capabilities.json`
-      — entries like `{parameter, ep_parameter_id, scope, range, writable,
-      hardware_verified, source}`
-- [ ] Generate `EP133_MAPPING.md` *from* that JSON (not the other way
-      around) — keeps docs and data from drifting apart
-- [ ] Anything not represented in the source docs gets added manually and
-      flagged `hardware_verified: false` until you verify it yourself
-- **Acceptance test:** the generated mapping covers pads, patterns,
-  scenes, song, the 12 fader parameters, and the 6 FX types with correct
-  ranges — spot-check a handful of entries against the actual doc text.
+- [x] Write a small script that parses the reference docs into
+      `schema/ep133-capabilities.json` — `scripts/generate_capability_schema.py`,
+      entries carry `{byteOffset, type, range, semantics, writable, confidence,
+      source}` per field, transcribed with citations rather than regex-scraped
+      (2026-08-08: prose byte-tables are too easy to mis-parse silently, so this
+      encodes curated, source-cited data instead — still script-owned/regeneratable,
+      not hand-drifted)
+- [x] Generate `EP133_MAPPING.md` *from* that JSON — same script, `main()`
+- [x] Confidence markers (`verified`/`observed`/`partial`/`unknown`) are
+      transcribed directly from the source docs' own grading, never upgraded
+- **Acceptance test:** `tests/test_capability_schema.py` — automated, not just
+  spot-checked: confirms pads/patterns/scenes/song/12 fader params/6 FX types
+  are all present with correct ranges, confidence values are all from the
+  documented vocabulary, and the on-disk JSON matches what the generator would
+  produce right now (catches hand-edit drift). 26/26 tests passing.
 - **Safety:** zero device risk — this is pure data transformation.
+- [x] Folded the pre-existing hand-curated sections (`fader_parameters`,
+      `fx_types`, `device_limits`, `transport`, `coverage_summary_by_member`,
+      `known_corrections_to_older_secondary_sources`) into the generator
+      script too — the entire `schema/ep133-capabilities.json` is now
+      deterministic output of `scripts/generate_capability_schema.py`,
+      nothing hand-drifted. Values unchanged (diff is purely additive/
+      provenance), verified via `git diff`.
 
 ## Phase 2 — Golden-fixture round-trip test suite
 **Objective:** prove the compiler is trustworthy *before* building anything
 on top of it — this is more important than starting the UI.
 
-- [ ] Build fixtures: minimal, one-pad, one-pattern, automation,
-      four-groups, scenes, song, FX, full-project — start from the repo's
-      own `examples/`, then add your own once Phase 0's read path works
-- [ ] For each: JSON → compile → TAR → decode back → JSON, diff the
-      round-trip
+- [x] Build fixtures: minimal, one-pad, one-pattern, automation,
+      four-groups, scenes, song, FX, full-project — `examples/*.json`
+      (2026-08-08; this project's own, not the reference repo's — that one's
+      single `example-project.json` stays as-is, exercised by
+      `tests/test_decode_roundtrip.py`)
+- [x] For each: JSON → compile → TAR → decode back → JSON, diff the
+      round-trip — `tests/test_golden_fixtures.py`, generic field-by-field
+      diff (pads/patterns/events/automation/scenes/song) plus per-fixture
+      spot checks for fx/settings. 9/9 fixtures round-trip cleanly, first try.
 - [ ] Where you have hardware access: also do JSON → compile → **write to
       a scratch slot** → read back → decode → diff, so the fixture proves
-      device behavior, not just the offline compiler
-- **Acceptance test:** all fixtures round-trip cleanly offline; at least
-  the `full-project` fixture round-trips cleanly through real hardware.
+      device behavior, not just the offline compiler — **not done**, needs
+      a human at the hardware (background/unattended iterations of this plan
+      are constrained not to touch the live device, see the FILE-subsystem
+      addendum above)
+- **Acceptance test:** all fixtures round-trip cleanly offline (done, 5 new
+  tests / 31 total passing repo-wide); `full-project` through real hardware
+  is still open.
 - **Safety:** offline fixtures are risk-free. Hardware fixtures: scratch
   slot only, same discipline as everything else past this point.
 
@@ -87,21 +118,37 @@ on top of it — this is more important than starting the UI.
 **Objective:** the backend, speaking JSON-RPC over stdio, wrapping
 `epsysex` behind the validation/adapter layer from the architecture above.
 
-- [ ] JSON-RPC methods: `identity`, `read_project`, `list_sounds`,
-      `compile` (pure, no device I/O), `write_project` (defaults to
-      requiring a non-active slot), `upload_sound`, `delete_sound`
-      (requires explicit acknowledgement string, mirroring the CLI)
-- [ ] Build a minimal standalone JSON-RPC test client (plain Python script
-      is fine) so you can exercise every method without the UI
-- [ ] Adapter layer: translate between your own typed project model and
-      `epsysex`'s JSON shape; this is where firmware-specific quirks and
-      EP-133-vs-EP-40 differences get isolated
-- **Acceptance test:** every method works via the standalone test client;
-  `compile` round-trips against Phase 2's fixtures through this new path
-  too (not just the raw `epsysex` CLI).
-- **Safety:** `compile` is risk-free. `write_project` is your first
-  device-mutating method here — scratch slot only for the rest of this
-  phase.
+- [x] JSON-RPC methods, partial: `identity`, `read_project`, `list_sounds`,
+      `compile` (pure, no device I/O) — `sidecar/methods.py`, line-delimited
+      JSON-RPC 2.0 framing in `sidecar/protocol.py` (chose newline-delimited
+      over LSP-style `Content-Length` framing: simpler, debuggable, plenty
+      for a local subprocess — see protocol.py's docstring for the full
+      reasoning). Run: `python3 -m sidecar`.
+  - [ ] `write_project`, `upload_sound`, `delete_sound` — **deliberately not
+        implemented yet.** These are the plan's first device-mutating
+        methods; shipping them untested against real hardware in the same
+        pass as everything else would repeat this session's actual
+        SysEx-crash incident. Do these as their own reviewed,
+        scratch-slot-verified change, with the user present at the device.
+- [x] Standalone JSON-RPC test client — `scripts/rpc_test_client.py`
+      (`python3 scripts/rpc_test_client.py compile examples/full-project.json`,
+      also supports `identity`/`read_project`/`list_sounds` for when someone
+      is at the device to test those)
+- [ ] Adapter layer beyond param/result shuttling (base64 for TAR bytes) is
+      thin so far — no firmware-quirk isolation has been needed yet because
+      only read/compile methods exist. Revisit once `write_project` lands.
+- **Acceptance test:** `tests/test_sidecar.py` — protocol framing tested
+  directly (11 tests, no subprocess/device needed), plus 2 real-subprocess
+  tests spawning the actual sidecar and calling `compile` through the actual
+  standalone client, confirmed byte-identical to calling `epsysex` directly.
+  45/45 tests passing repo-wide. `identity`/`read_project`/`list_sounds`
+  work (manually verified live against real hardware earlier this session,
+  through the older Flask MVP path that calls the same `core/device.py`
+  functions) but are not automatically tested here since that needs a
+  device.
+- **Safety:** `compile` is risk-free, confirmed via 45 passing tests.
+  `write_project` remains the first device-mutating method — scratch slot
+  only, not started.
 
 ## Phase 4 — Tauri shell
 **Objective:** package the sidecar, establish the frontend↔backend wire

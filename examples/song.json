@@ -1,0 +1,20 @@
+{
+  "schema": "ep.project.v1",
+  "metadata": {"_comment": "A song list longer than its scene count, revisiting scenes out of order -- isolates the song-list trailer (scenes member trailer bytes 11+) from scene-chunk decode. Note: live external-transport playback does NOT follow the song list (only on-device SONG-mode UI does, per midi-reference.md) -- this only tests that the data round-trips."},
+  "pads": [],
+  "patterns": [
+    {"id": "A01", "bars": 1, "events": []},
+    {"id": "A02", "bars": 1, "events": []},
+    {"id": "B01", "bars": 1, "events": []},
+    {"id": "B02", "bars": 1, "events": []},
+    {"id": "C01", "bars": 1, "events": []},
+    {"id": "C02", "bars": 1, "events": []},
+    {"id": "D01", "bars": 1, "events": []},
+    {"id": "D02", "bars": 1, "events": []}
+  ],
+  "scenes": [
+    {"groupPatterns": [1, 1, 1, 1], "timeSignature": [4, 4]},
+    {"groupPatterns": [2, 2, 2, 2], "timeSignature": [4, 4]}
+  ],
+  "song": [1, 2, 1, 1, 2]
+}

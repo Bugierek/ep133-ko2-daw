@@ -1,0 +1,20 @@
+{
+  "schema": "ep.project.v1",
+  "metadata": {"_comment": "A pattern with automation records but zero note events -- isolates automation-lane decode from note-event decode (they're interleaved in the same member, see project-format.md's 'Fader-automation record')."},
+  "pads": [],
+  "patterns": [
+    {
+      "id": "A01", "bars": 2, "events": [],
+      "automation": [
+        {"tick": 0, "parameterID": 3, "value": 0},
+        {"tick": 192, "parameterID": 3, "value": 16000},
+        {"tick": 384, "parameterID": 3, "value": 32767}
+      ]
+    },
+    {"id": "B01", "bars": 1, "events": []},
+    {"id": "C01", "bars": 1, "events": []},
+    {"id": "D01", "bars": 1, "events": []}
+  ],
+  "scenes": [{"groupPatterns": [1, 1, 1, 1]}],
+  "song": [1]
+}

@@ -40,12 +40,25 @@ Host → Device: F0 7E 7F 06 01 F7
 Device → Host: F0 7E <device> 06 02 00 20 76 <sku bytes...> F7
 ```
 
-Followed by a TE-specific identity reply carrying a semicolon-delimited
-ASCII string: product name (`EP-133` / `EP-40` / etc.), mode (`normal` or
-`bootloader`), SKU (`TE032AS001` for EP-133, `TE032AS006` for EP-40), OS
-version, software version, bootloader version, and serial number. The
-serial number is the hardware's fixed identity — it does not change even if
-the device is running a cross-flashed SKU (see the firmware section below).
+Historically documented as followed by a TE-specific identity reply carrying
+a semicolon-delimited ASCII string: product name (`EP-133` / `EP-40` /
+etc.), mode (`normal` or `bootloader`), SKU (`TE032AS001` for EP-133,
+`TE032AS006` for EP-40), OS version, software version, bootloader version,
+and serial number — presented in earlier versions of this skill as
+confirmed. **Live hardware disconfirmation (2026-08-08, real EP-133, OS
+2.5.1):** only the standard MIDI Universal Identity reply arrived —
+`family=32` (matches the `TE032` SKU prefix), zeroed version bytes, no
+follow-up TE-specific frame of any kind within a 5 s window. This matches
+`ep-series-sysex`'s own `sysex-protocol.md`, which documents *only* the
+standard Universal Identity handshake and states plainly that OS 2.5.x
+returns zeroed version bytes and the version "must then be attested from the
+device UI or a `.pak` backup's `meta.json`." Treat the semicolon-delimited
+string as **unconfirmed on current firmware** — it may be real on older
+firmware (≤2.0.5, matching the zeroed-version-bytes note's "vs <=2.0.5"
+phrasing), specific to a DFU/bootloader context rather than the general live
+handshake, or simply a stale claim. Serial number and OS version are not
+obtainable via live SysEx identity on 2.5.1 — use the device's own UI or a
+`.pak` backup's `meta.json` instead.
 
 ## Filesystem model
 
@@ -134,6 +147,142 @@ quality/size.
 as strings (e.g. `"oneshot"`) even though the device emits them as integers
 in some contexts. Verify per-field before assuming symmetry between what you
 read and what you're allowed to write.
+
+## X/Y knobs: complete mode table (official manual, `docs/1064743.pdf`)
+
+The physical KNOBX/KNOBY are the single most overloaded control on the
+device — confirmed exhaustively by reading the full user manual (fetched
+2026-08-08), not just the changelog. Section 4.6 states it plainly: "allow
+you to control the various parameters within K.O.II ranging from FX levels
+through to tempo, swing and compressor speed." Holding SHIFT while turning
+either knob makes it react slower (finer adjustment), in every mode.
+
+| Mode / context | KnobX | KnobY |
+|---|---|---|
+| SOUND | amplitude (AMP) | pitch (PTC) |
+| SOUND EDIT → sound | play mode (oneshot/key/legato) | pan |
+| SOUND EDIT → trim | start point | length (end point) |
+| SOUND EDIT → envelope | attack | release |
+| SOUND EDIT → time | time-stretch mode (bpm/bar/rev) | sample tempo (BPM mode) or sample length (BAR mode) |
+| SOUND EDIT → midi | MIDI channel (pad sends to) | MIDI root note |
+| TEMPO | BPM | metronome volume |
+| MAIN+TEMPO (time signature) | numerator | denominator |
+| STEP mode, hold SHIFT+pad | note velocity (all notes in that step) | note duration (all notes in that step) |
+| TIMING | note interval | swing (1/8 and 1/16 intervals only) |
+| TIMING+SHIFT (timing correct) | note interval to correct to | swing to correct to |
+| CHOP → live chop, hold SHIFT | fine chop start point | fine chop end point |
+| LOOP | loop length | slide loop position (tempo-locked) |
+| SAMPLE mode | input level (recording gain) | threshold (hands-free record trigger level) |
+| FX → delay | length | feedback |
+| FX → reverb | length | colour |
+| FX → distortion | drive | color |
+| FX → chorus | modulation | feedback |
+| FX → filter | cutoff | resonance (the manual's own diagram graphic has X/Y swapped vs. its prose text in this one spot — prose matches `fx_settings`' existing decode, trust that) |
+| FX → compressor | drive | speed |
+| FX → punch-in FX 2.0 | **no knob at all** — see below | |
+| Live input FX (MAIN mode, line-in signal) | input gain | internal FX send level |
+| OUTPUT (SHIFT+FX, master compressor) | drive | speed |
+
+**Punch-in FX 2.0 resolved: it's pad-triggered, not knob-controlled, and
+almost certainly not persisted.** Manual §11.7: "holding down FX turns the
+pads into punch-in fx... hold FX and press the pads to trigger punch-in FX.
+Punch-in FX are pressure sensitive and can be combined." No knob involvement
+anywhere in the description. Combined with every OS-changelog fix for it
+describing live playback/timing behavior (never save/load), this confirms
+the earlier hypothesis: punch-in FX is a momentary, velocity-sensitive,
+combinable live-performance trigger, not project-format data — which is
+almost certainly *why* `fx_settings`' unused param-bank slots (`coverage.md`)
+have never been mapped: there may be nothing there to map.
+
+## CC12/CC13: CLOSED — FX-only, and write-only (live-verified 2026-08-08, real EP-133)
+
+**Resolved by direct hardware test.** With the device on the TEMPO screen,
+sending CC12 (values 20 then 110) produced **no change to BPM at all**. The
+user then independently confirmed CC12/13 only ever affects the parameter
+belonging to whichever FX type is currently selected (e.g. "cc12 only
+affects FX length of delay if fx is selected to be delay"). This confirms
+interpretation (a) outright: CC12/13 is hard-wired to the FX view's X/Y
+parameters specifically — it is **not** a live mirror of whatever the
+physical knob currently shows, despite that knob doing ~20 different things
+depending on screen (see the table above). Matches TE's changelog wording
+exactly, with no hidden multiplexing.
+
+**Second finding, equally important: CC12/13 is write-only, and now we know
+why.** Turning the physical X/Y knob by hand — including while on the FX
+screen, and including while the sequencer was actively playing — produces
+**no MIDI CC and no SysEx traffic back to the host at all**. Verified twice,
+rigorously: a live before/after event-count capture while the knob was
+continuously turned (33→33, zero new CC/sysex events against a listener
+independently proven alive via a self-triggered pad test in the same
+window), then again during playback (20 new events, all playback note-out,
+still zero CC/sysex). **Root cause, confirmed behaviorally by the user**:
+KNOBX/KNOBY are **potentiometers, not rotary encoders** — turning one snaps
+the parameter straight to the pot's absolute physical position (overwriting
+whatever value was last set, e.g. via an incoming CC12/13 write), rather
+than nudging relative to the current value the way an encoder with
+soft-takeover would. A potentiometer has no inherent reason to transmit
+anything over MIDI; nothing in TE's manual or changelog ever claims it does
+(CC12/13 is only ever described as something the device *receives*). This
+means:
+- A host can *push* an FX X/Y value via CC12/13 and it will land, but has
+  **no way to observe** a human performer adjusting the same knob by hand.
+- A control-surface UI showing "current FX X/Y position" will silently go
+  stale the moment someone touches the physical knob — there is no live
+  readback path, only a possible periodic re-read of the project's
+  `fx_settings` member via FILE protocol (slow, and only reflects the last
+  *saved* state, not necessarily live knob position pre-commit).
+- Design accordingly: treat CC12/13 as a one-way "set" control, never build
+  a two-way synced fader/knob assuming MIDI will report the human's changes.
+
+**Structural consequence, unrelated to the above but still true**: there is
+no way for a host-side tool to know which screen the device is currently
+showing — `file-protocol.md`'s unsolicited FILE-event list
+(`METADATA_UPDATED`/`FILE_ADDED`/`FILE_UPDATED`/`FILE_DELETED`/`FILE_MOVED`)
+has no "mode changed" event, and this manual confirms no MIDI message
+reports it either. Practical effect for CC12/13 specifically: since it's
+FX-only anyway, this mostly just means a host can't confirm the device is
+actually *on* the FX screen before sending — sending CC12/13 while on some
+other screen is now confirmed to simply do nothing, not misfire onto that
+screen's own function.
+
+## Facts sourced from TE's official OS changelog and guide (fetched 2026-08-08)
+
+`teenage.engineering/downloads/ep-133` (full OS 2.0 through 2.5.1 changelog)
+and `teenage.engineering/guides/ep-133/whats-new` — first-party, Tier 1, and
+in two places (swing, scale/key scope — both above) it directly corrects
+this skill's prior claims. A local copy of the full user manual PDF lives at
+`docs/1064743.pdf` in this project for offline reference.
+
+- **Punch-in FX is a real, confirmed feature**, referenced across several OS
+  fix entries: "tape-stop-punch in FX," "punch in fx pad 0," "punch-in FX
+  ENTER." All the associated fixes describe *live playback/timing behavior*
+  (stuck notes, sync during tape-stop, sample-start offset with external
+  clock) rather than anything about saved data — consistent with this being
+  a **performance-only, momentary effect** (triggered live, not part of the
+  persisted project state), which would also explain why `fx_settings`'
+  "unused param-bank slots, possibly punch-in FX 2.0 assignments" in
+  `coverage.md` remain unmapped: there may be nothing there to map if
+  punch-in FX doesn't serialize at all. Unconfirmed either way — test by
+  engaging punch-in FX, saving, and diffing against a save with it untouched.
+- **CC12/13 "FX X/Y" is deliberate and documented**, not a guess: "Hold FX
+  during latched resampling (SHIFT+pad) to tweak FX X/Y live" (OS 2.5) and
+  the CC12/13 MIDI mapping itself, both official. Reinforces (but doesn't
+  fully resolve) the open multiplexing question above.
+- **MIDI Song Position Pointer works for song mode** (OS 2.5): "MIDI Song
+  Position Pointer is now relative to song start, not scene start. DAW
+  playhead navigation works correctly." Relevant for any future
+  arrangement-window work that wants real playhead sync with a DAW — not yet
+  used anywhere in this project's `live_midi.py` (only Start/Stop/Continue +
+  Clock are implemented there so far).
+- **Sidechain UI gesture matches this skill's existing `fx_settings` decode**
+  exactly: "select the sidechain source... select destination groups...
+  dial in length and shape with knobX and knobY" — cross-validates
+  `core/decode.py`'s `sidechain: {length, shape, routing}` fields
+  independently of the live decoder work that produced them.
+- **Sample reverse = pad record byte 21 time-mode 3**, already documented in
+  this skill as "reverse" — OS 2.5's reverse feature (Sound Edit → tim →
+  KnobX → "rev") is the on-device UI for the same field, not a new one.
+  Cross-validates rather than changes anything.
 
 ## Fader parameter indices (confirmed, `midi-reference.md`)
 

@@ -1,0 +1,13 @@
+{
+  "schema": "ep.project.v1",
+  "metadata": {"_comment": "Floor case: no pads assigned, all 4 groups reference an empty pattern (required -- a scene can never reference a missing/zero pattern member, per project-format.md's safety invariants), one scene, one-entry song."},
+  "pads": [],
+  "patterns": [
+    {"id": "A01", "bars": 1, "events": []},
+    {"id": "B01", "bars": 1, "events": []},
+    {"id": "C01", "bars": 1, "events": []},
+    {"id": "D01", "bars": 1, "events": []}
+  ],
+  "scenes": [{"groupPatterns": [1, 1, 1, 1]}],
+  "song": [1]
+}
