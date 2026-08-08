@@ -163,9 +163,13 @@ _active_note_pads = {}
 # same field github.com kmorrill/ep133-export-to-daw groups its exported
 # tracks by, rather than trusting emitted note numbers) against an elapsed
 # MIDI-clock tick position. That position can come from either side:
-#  - this app driving transport (transport_start below) -- it knows its own
-#    clock generation exactly, so timing is derived from wall-clock elapsed
-#    time * bpm.
+#  - this app driving transport (transport_start below) -- counting the
+#    clock pulses _clock_loop actually sent, same as the device-driven case
+#    below (NOT wall-clock elapsed time * bpm, which this used originally:
+#    real-hardware testing 2026-08-08 showed that estimate drifting out of
+#    the match tolerance within single-digit seconds under normal thread
+#    jitter in this same process -- literal counting has no such drift,
+#    since it's exactly what got sent, not an estimate of it).
 #  - the device driving transport (its own PLAY button) -- only trackable if
 #    the device's MIDI clock system setting is "out" (SHIFT+ERASE code 102;
 #    "off"/"in" emit nothing during on-device play, so there is no signal to
@@ -174,8 +178,8 @@ _active_note_pads = {}
 _schedule = None  # {group: {"loopTicks": int, "events": [pattern event dict, ...]}}
 _transport_running = False
 _tick_origin_known = False  # False after 'continue': resume position is unknown
-_transport_start_time = None
 _transport_bpm = 120.0
+_transport_clock_ticks = 0  # pattern ticks (96 PPQN) actually sent by _clock_loop since last 'start'
 _device_clock_running = False
 _device_tick_origin_known = False  # False after a received 'continue'
 _device_clock_ticks = 0  # pattern ticks (96 PPQN) accumulated since the last received 'start'
@@ -232,7 +236,7 @@ def _match_scheduled_pad(note):
     if _device_clock_running and _device_tick_origin_known:
         elapsed_ticks = _device_clock_ticks
     elif _transport_running and _tick_origin_known:
-        elapsed_ticks = (time.monotonic() - _transport_start_time) * _transport_bpm / 60.0 * 96.0
+        elapsed_ticks = _transport_clock_ticks
     else:
         return None
     best = None
@@ -462,10 +466,12 @@ _clock_stop = None
 
 
 def _clock_loop(bpm, stop_event):
+    global _transport_clock_ticks
     interval = 60.0 / (bpm * CLOCK_PPQN)
     next_tick = time.monotonic()
     while not stop_event.is_set():
         _output.send(mido.Message("clock"))
+        _transport_clock_ticks += 4  # 24 PPQN MIDI clock -> 96 PPQN pattern ticks; see _match_scheduled_pad
         next_tick += interval
         delay = next_tick - time.monotonic()
         if delay > 0:
@@ -480,18 +486,18 @@ def transport_start(bpm=120.0):
     without a running clock, so this also spins up a 24 PPQN clock generator
     until transport_stop()."""
     global _clock_thread, _clock_stop, _transport_running, _tick_origin_known
-    global _transport_start_time, _transport_bpm
+    global _transport_clock_ticks, _transport_bpm
     _ensure_connected()
     transport_stop()  # clear any previous clock thread first
     _clock_stop = threading.Event()
     _clock_thread = threading.Thread(target=_clock_loop, args=(bpm, _clock_stop), daemon=True)
     _output.send(mido.Message("start"))
-    # 'start' resets the sequencer to tick 0, so our clock-tick math below is
+    # 'start' resets the sequencer to tick 0, so our clock-tick count below is
     # exact from this instant -- unlike 'continue', whose resume position we
     # don't know (see _match_scheduled_pad).
     _transport_running = True
     _tick_origin_known = True
-    _transport_start_time = time.monotonic()
+    _transport_clock_ticks = 0
     _transport_bpm = bpm
     _clock_thread.start()
 

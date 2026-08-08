@@ -83,7 +83,7 @@ class LiveMidiScheduleTest(unittest.TestCase):
         lm._schedule = None
         lm._transport_running = False
         lm._tick_origin_known = False
-        lm._transport_start_time = None
+        lm._transport_clock_ticks = 0
         lm._transport_bpm = 120.0
         lm._device_clock_running = False
         lm._device_tick_origin_known = False
@@ -120,27 +120,28 @@ class LiveMidiScheduleTest(unittest.TestCase):
     # --- _match_scheduled_pad: self-driven (app is clock master) -------------
 
     def test_self_driven_match_at_tick_zero_and_one_beat(self):
+        # Counts actual clock pulses sent (like _on_device_clock), not wall-
+        # clock elapsed time -- see live_midi.py's module docstring on why
+        # the wall-clock estimate was replaced (real drift, found live).
         lm.set_project_schedule(ONE_BAR_4_4_DOC)
         lm._transport_running = True
         lm._tick_origin_known = True
-        lm._transport_bpm = 120.0
 
-        lm._transport_start_time = lm.time.monotonic()
+        lm._transport_clock_ticks = 0
         self.assertEqual(lm._match_scheduled_pad(60), ("A", 7, "1"))
 
-        lm._transport_start_time = lm.time.monotonic() - 0.5  # 1 beat @120bpm = 96 ticks
+        lm._transport_clock_ticks = 96  # 1 beat's worth of pattern ticks
         self.assertEqual(lm._match_scheduled_pad(60), ("A", 3, "9"))
 
     def test_self_driven_no_match_outside_tolerance_or_wrong_note(self):
         lm.set_project_schedule(ONE_BAR_4_4_DOC)
         lm._transport_running = True
         lm._tick_origin_known = True
-        lm._transport_bpm = 120.0
 
-        lm._transport_start_time = lm.time.monotonic() - 1.0  # 192 ticks: between both events
+        lm._transport_clock_ticks = 192  # between both events
         self.assertIsNone(lm._match_scheduled_pad(60))
 
-        lm._transport_start_time = lm.time.monotonic()
+        lm._transport_clock_ticks = 0
         self.assertIsNone(lm._match_scheduled_pad(61))  # no event has this note
 
     def test_unarmed_or_not_running_never_matches(self):
@@ -150,7 +151,7 @@ class LiveMidiScheduleTest(unittest.TestCase):
         lm._schedule = None
         lm._transport_running = True
         lm._tick_origin_known = True
-        lm._transport_start_time = lm.time.monotonic()
+        lm._transport_clock_ticks = 0
         self.assertIsNone(lm._match_scheduled_pad(60))  # no schedule armed
 
     # --- _match_scheduled_pad: device-driven (device is clock master) --------
