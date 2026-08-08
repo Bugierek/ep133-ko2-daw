@@ -16,6 +16,7 @@ actual RPC surface.
 from __future__ import annotations
 
 import json
+import threading
 
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
@@ -87,17 +88,44 @@ def handle_line(line, methods):
     return {"jsonrpc": "2.0", "id": request_id, "result": result}
 
 
-def serve(methods, in_stream, out_stream):
+class Notifier:
+    """Thread-safe pusher for unsolicited JSON-RPC notifications (a message
+    with no "id" -- server-to-client, the direction request/response alone
+    doesn't cover). Shares a lock with serve()'s own response writes so a
+    background thread pushing notifications (e.g. live device events) can
+    never interleave a partial line with a request/response write and
+    corrupt the line-delimited framing."""
+
+    def __init__(self, out_stream, lock):
+        self._out_stream = out_stream
+        self._lock = lock
+
+    def notify(self, method, params=None):
+        message = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            message["params"] = params
+        with self._lock:
+            self._out_stream.write(json.dumps(message) + "\n")
+            self._out_stream.flush()
+
+
+def serve(methods, in_stream, out_stream, lock=None):
     """Block reading one JSON-RPC request per line from in_stream until EOF,
     dispatching to `methods` (a name -> callable dict) and writing one
     response line per non-notification request to out_stream (flushed
     immediately -- a subprocess pipe is not line-buffered by default on all
-    platforms, and the client is presumably blocked waiting for this line)."""
+    platforms, and the client is presumably blocked waiting for this line).
+
+    `lock` should be the same lock passed to any `Notifier` sharing this
+    out_stream from another thread -- see that class's docstring. A fresh
+    lock is created if the caller has no notifier and doesn't care."""
+    lock = lock or threading.Lock()
     for line in in_stream:
         line = line.strip()
         if not line:
             continue
         response = handle_line(line, methods)
         if response is not None:
-            out_stream.write(json.dumps(response) + "\n")
-            out_stream.flush()
+            with lock:
+                out_stream.write(json.dumps(response) + "\n")
+                out_stream.flush()

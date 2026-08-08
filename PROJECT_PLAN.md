@@ -118,6 +118,25 @@ on top of it — this is more important than starting the UI.
 **Objective:** the backend, speaking JSON-RPC over stdio, wrapping
 `epsysex` behind the validation/adapter layer from the architecture above.
 
+- [x] Live control methods added (2026-08-09), not just FILE-protocol reads:
+      `connect`, `pad_on`/`pad_off`, `transport_start`/`stop`/`continue`,
+      `send_cc`, `get_events` -- thin wrappers over `core/live_midi.py`,
+      needed once the Tauri UI (see `desktop/`) started needing an actual
+      control surface, not just project/sample I/O. Caught in the same pass:
+      `_refuse_if_playing()` (the FILE-subsystem-while-playing guard) existed
+      in `app.py` but NOT in `sidecar/methods.py` -- harmless while the
+      sidecar only had read/write methods with no way to drive transport
+      itself, but live_midi.is_playing() becomes real the moment
+      transport_start exists here too, so it's now applied to every
+      FILE-protocol method here exactly like app.py.
+- [x] Live event push: `sidecar/protocol.py`'s `Notifier` (thread-safe,
+      shares a lock with request/response writes so a background thread
+      can't corrupt line framing) + `sidecar/notifier.py` (polls
+      `live_midi.get_events()` at ~33Hz, forwards each as a `device_event`
+      JSON-RPC notification). This is what lets the UI be live instead of
+      polling — see `docs/control-surface-design.md`'s "Live data flow".
+      Tested offline (`tests/test_notifier.py`) including a concurrency
+      test (200 notifications from 4 threads, zero corrupted lines).
 - [x] JSON-RPC methods, partial: `identity`, `read_project`, `list_sounds`,
       `compile` (pure, no device I/O) — `sidecar/methods.py`, line-delimited
       JSON-RPC 2.0 framing in `sidecar/protocol.py` (chose newline-delimited

@@ -21,12 +21,69 @@ import base64
 import sys
 from pathlib import Path
 
-from core import device
+from core import device, live_midi
 
 from .protocol import INTERNAL_ERROR, INVALID_PARAMS, RpcError
 
 _ROOT = Path(__file__).resolve().parent.parent
 _REFERENCE_REPO = _ROOT / "references" / "repos" / "ep-series-sysex"
+
+
+def _refuse_if_playing():
+    """Guard for every FILE-protocol (SysEx) method -- mirrors app.py's
+    _refuse_if_playing exactly. Needed here for the same reason it's needed
+    there: live_midi.is_playing() only becomes meaningful once something in
+    this process drives transport through live_midi, which the connect/
+    transport_*/pad_* methods below do -- so this sidecar can now hit the
+    exact err lfs 6327 wedge (FILE subsystem is globally single-threaded,
+    see file-protocol.md) that app.py was built to prevent, if this guard
+    isn't applied everywhere app.py applies it too."""
+    if live_midi.is_playing():
+        raise RpcError(
+            INVALID_PARAMS,
+            "refused: transport is running. The device's FILE subsystem is "
+            "single-threaded -- sending a project/identity/sound request "
+            "while the sequencer is active can wedge the device. Stop playback first.",
+        )
+
+
+def connect(port_hint=None):
+    return live_midi.connect(port_hint)
+
+
+def pad_on(group, pad, velocity=100):
+    live_midi.pad_on(group, pad, velocity=velocity)
+    return {"note": live_midi.pad_to_note(group, pad)}
+
+
+def pad_off(group, pad):
+    live_midi.pad_off(group, pad)
+    return {"ok": True}
+
+
+def transport_start(bpm=120.0):
+    live_midi.transport_start(bpm=bpm)
+    return {"ok": True}
+
+
+def transport_stop():
+    live_midi.transport_stop()
+    return {"ok": True}
+
+
+def transport_continue(bpm=120.0):
+    live_midi.transport_continue(bpm=bpm)
+    return {"ok": True}
+
+
+def send_cc(controller, value):
+    live_midi.send_cc(controller, value)
+    return {"ok": True}
+
+
+def get_events(since=0):
+    events, latest = live_midi.get_events(since)
+    return {"events": events, "latest": latest}
 
 
 def _epsysex_compile():
@@ -46,10 +103,12 @@ def _epsysex_compile():
 
 
 def identity(port_hint=None):
+    _refuse_if_playing()
     return device.get_identity(port_hint=port_hint) if port_hint else device.get_identity()
 
 
 def read_project(project_number, port_hint=None, product="ep133"):
+    _refuse_if_playing()
     kwargs = {"project_number": project_number, "product": product}
     if port_hint:
         kwargs["port_hint"] = port_hint
@@ -57,6 +116,7 @@ def read_project(project_number, port_hint=None, product="ep133"):
 
 
 def list_sounds(port_hint=None, product="ep133"):
+    _refuse_if_playing()
     kwargs = {"product": product}
     if port_hint:
         kwargs["port_hint"] = port_hint
@@ -99,6 +159,7 @@ def write_project(project_number, tar_base64, acknowledge, *, allow_active_slot=
     expected = f"WRITE PROJECT {project_number}"
     if acknowledge != expected:
         raise RpcError(INVALID_PARAMS, f"acknowledge must be exactly {expected!r}")
+    _refuse_if_playing()
 
     kwargs = {"product": product}
     if port_hint:
@@ -143,6 +204,7 @@ def upload_sound(slot, pcm_base64, acknowledge, *, name=None, samplerate=46875, 
     expected = f"UPLOAD SOUND {slot}"
     if acknowledge != expected:
         raise RpcError(INVALID_PARAMS, f"acknowledge must be exactly {expected!r}")
+    _refuse_if_playing()
 
     kwargs = {"product": product}
     if port_hint:
@@ -179,6 +241,14 @@ def compile(doc, base_archive_base64=None):  # noqa: A001 - matches the plan's m
 
 
 METHODS = {
+    "connect": connect,
+    "pad_on": pad_on,
+    "pad_off": pad_off,
+    "transport_start": transport_start,
+    "transport_stop": transport_stop,
+    "transport_continue": transport_continue,
+    "send_cc": send_cc,
+    "get_events": get_events,
     "identity": identity,
     "read_project": read_project,
     "list_sounds": list_sounds,
