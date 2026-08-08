@@ -11,31 +11,107 @@ audio-recording DAW.
 
 ## Status
 
-Pre-implementation. Phase 0 (reference audit) is complete for everything that
-doesn't need the device physically attached. No application code written yet —
-`core/`, `docs/`, `examples/` and `tests/` are placeholders.
+There are **two working surfaces right now, not yet unified** — that split is
+the single most important thing to understand before touching this repo:
 
-- [PROJECT_PLAN.md](PROJECT_PLAN.md) — the phased build plan (v3)
-- [PROJECT_SUMMARY.md](PROJECT_SUMMARY.md) — read this first in a new session
-- [schema/ep133-capabilities.json](schema/ep133-capabilities.json) — first-pass
-  capability database (hand-derived; Phase 1 replaces it with a generated one)
-- [.claude/skills/ko2-family-expert/](.claude/skills/ko2-family-expert/) —
-  protocol knowledge base + safety invariants, loaded by Claude Code
+1. **The Flask MVP** (`app.py` + `core/` + `web/index.html`) — a real,
+   browser-based control surface. This is what has an actual UI today: pad
+   triggering, transport, CC knobs, a live device-feedback feed, project
+   read/decode. Run it, click things, it works, hardware-verified.
+2. **The JSON-RPC sidecar** (`sidecar/`) — the first piece of
+   `PROJECT_PLAN.md`'s intended Tauri+React architecture. It has real,
+   hardware-verified methods (including the first device-*write* capability,
+   `write_project`) but **no UI at all** — it's driven by a CLI test client
+   (`scripts/rpc_test_client.py`) or ad hoc scripts, not by `web/index.html`.
+
+Nothing routes between them. The Flask MVP can't call `write_project`; the
+sidecar has no browser front end. Closing that gap (or deciding not to, and
+just building the write-capable UI directly onto the Flask MVP instead of
+waiting for the full Tauri rewrite) is the next real architectural decision —
+see `PROJECT_PLAN.md`.
+
+**Test suite**: `.venv` + `pytest tests/` — currently 52 tests, all passing,
+covering the scheduler, the safety guard, capability schema coverage, golden
+fixture round-trips, sidecar protocol framing, and the `.ppak` backup format.
+
+## What's implemented — the map
+
+Every module below, what it does, and what actually exercises it. "Verified"
+means run against a real EP-133 this session, not just reviewed.
+
+| Module | What it does | Key entry points | Verified? |
+|---|---|---|---|
+| `core/live_midi.py` | Plain MIDI: pad on/off, transport, CC, live event feed. Also the **playback pad-attribution scheduler** — cross-references a decoded project's pattern data against elapsed clock ticks (self- or device-driven) so the live event feed can correctly say *which pad* is sounding during sequencer playback, not just during manual presses. | `connect`, `pad_on`/`pad_off`, `transport_start`/`stop`/`continue`, `set_project_schedule`, `get_events`, `is_playing` | Yes — playback attribution, the note-off retrigger fix, and the tick-drift fix were all found and fixed against real hardware this session |
+| `core/device.py` | SysEx FILE-protocol reads: identity, list sounds, read a project (auto-decoded), read a sample's raw audio. Deliberately read-only — see its docstring. | `get_identity`, `list_sounds`, `read_project`, `read_sound`, `audition_sound` | Yes |
+| `core/decode.py` | Pure decoder: project TAR bytes → JSON (`ep.project.v1` shape). No device I/O, no `epsysex` dependency. | `decode_project` | Yes (real device data, all session) + 9 golden-fixture round-trips through the real compiler |
+| `core/pak.py` | Builds a real `.ppak` (project + every sample it references, zipped per TE's own container format) — see "Two kinds of backup" below. | `build_ppak`, `pcm_to_wav` | Yes — `scripts/backup_project.py 9` produced a real, valid 5.4MB `.ppak` |
+| `app.py` | Flask MVP server. Every route: connect, pad on/off, transport, CC, live events, identity, audition, project read. Guards every SysEx call with `is_playing()` — reading a project while the sequencer plays wedges the device (`err lfs 6327`), learned the hard way this session. | `python3 app.py`, browser at `localhost:5000` | Yes, extensively |
+| `web/index.html` | The only actual UI. Talks to `app.py`'s routes. | — | Yes |
+| `sidecar/protocol.py` | Line-delimited JSON-RPC 2.0 framing (chose this over LSP-style `Content-Length` framing — simpler, debuggable). No device logic. | `serve`, `handle_line` | N/A (pure, unit tested) |
+| `sidecar/methods.py` | The actual RPC surface: `identity`, `read_project`, `list_sounds`, `compile` (pure), `write_project` (the plan's first device-*writing* method). `upload_sound`/`delete_sound` not built yet. | `python3 -m sidecar` | `compile` yes (subprocess tests). `write_project` yes — **hardware-verified**: checkpointed project 9, cleared it on-device, restored it via `write_project`, confirmed byte-for-byte |
+| `scripts/backup_project.py` | CLI: reads a project + all its referenced samples, writes a self-contained `.ppak`. | `python3 scripts/backup_project.py <n>` | Yes |
+| `scripts/rpc_test_client.py` | Standalone JSON-RPC client for exercising the sidecar without a UI. | `python3 scripts/rpc_test_client.py <compile\|identity\|read_project\|list_sounds\|write_project> ...` | Yes |
+| `scripts/generate_capability_schema.py` | Generates `schema/ep133-capabilities.json` and `EP133_MAPPING.md` from source-cited, confidence-graded field data (pad record, pattern events, scenes, song, fader params, FX types). | `python3 scripts/generate_capability_schema.py` | N/A (pure data transform, tested) |
+| `scripts/listen_notes.py` | Live pad-numbering calibration tool — prints incoming MIDI notes as pads are pressed. This is the tool that originally exposed the documented pad-numbering table not matching real hardware. | `python3 scripts/listen_notes.py` | Yes |
+
+## Two kinds of backup
+
+Matches the convention other EP tools (EP Patch Studio, EP Sample Tool)
+already use — there wasn't a reason to invent a third:
+
+- **Project-only** (`device.read_project()`'s `baseArchiveBase64`, or a saved
+  `.tar`): assignments, patterns, scenes, song — fast, small, but assumes the
+  samples it references already exist on the target device's `/sounds`
+  library. This is what `write_project` restores, and it's what got
+  hardware-verified (checkpoint → clear on-device → restore → byte-for-byte
+  confirmed).
+- **Project + samples** (`.ppak`, `core/pak.py`): fully self-contained — the
+  project TAR plus a real `.wav` for every sample slot it references, zipped
+  per TE's own `.ppak` container format. Works even on a device that's never
+  seen those samples before. **Backup side is built** (`scripts/
+  backup_project.py`); **restore side isn't** — unpacking a `.ppak` and
+  installing its samples needs `upload_sound`, which doesn't exist yet.
+
+## How to run things
+
+```sh
+# Flask MVP (the actual UI)
+source .venv/bin/activate && python3 app.py
+# open http://127.0.0.1:5000
+
+# Sidecar (no UI — CLI only)
+python3 scripts/rpc_test_client.py compile examples/full-project.json
+python3 scripts/rpc_test_client.py identity              # needs real hardware
+python3 scripts/rpc_test_client.py write_project <n> <doc.json> [--allow-active-slot]
+
+# Backup a project (project + all referenced samples)
+python3 scripts/backup_project.py <project_number>
+
+# Regenerate the capability schema + docs after editing its source constants
+python3 scripts/generate_capability_schema.py
+
+# Tests
+python3 -m pytest tests/ -q
+```
 
 ## Architecture
 
 ```
-React + TypeScript  ──JSON-RPC/stdio──  Tauri sidecar (Python, wraps epsysex)
-                                                │
-                                    validation/adapter layer
-                                                │
-                                      SysEx / USB-MIDI → EP-133 / EP-40
+   Today (working, has a UI):
+   web/index.html  ──HTTP──  app.py (Flask)  ──MIDI/SysEx──  core/{live_midi,device,decode}.py  ──USB──  EP-133
+
+   In progress (Phase 3, no UI yet):
+   ??? (nothing yet)  ──JSON-RPC/stdio──  sidecar/  ──imports──  core/{device,decode}.py + epsysex  ──USB──  EP-133
+
+   Eventually (PROJECT_PLAN.md's target, not started):
+   React + TypeScript  ──JSON-RPC/stdio──  sidecar/ (Tauri-packaged)  ──USB──  EP-133
 ```
 
 **Do not reimplement the SysEx/TAR/compiler layer.**
 [`kmorrill/ep-series-sysex`](https://github.com/kmorrill/ep-series-sysex) is a
-capture-verified Python implementation of it. This project builds the UI and
-the adapter layer on top.
+capture-verified Python implementation of it (`epsysex`, used by both
+`core/device.py` and `sidecar/methods.py`). This project builds the control
+surface and the adapter layer on top, not a replacement for it.
 
 ## Setup
 
@@ -48,12 +124,15 @@ Third-party reference repos are not vendored here (licenses, size). Fetch them:
 ## Safety
 
 Writing to KO2 hardware can wedge or corrupt a device — several failure modes
-have required a flash format to recover from. Before touching any write path,
-read the invariants in
+have required a flash format or power-cycle to recover from, and this session
+hit two of them for real (a `SysEx-while-playing` wedge, recovered by
+power-cycle). Before touching any write path, read the invariants in
 [`.claude/skills/ko2-family-expert/SKILL.md`](.claude/skills/ko2-family-expert/SKILL.md).
-The short version: read-only commands are always safe; every write goes to a
-**scratch project slot** until the read → compile → write → read-back →
-compare pipeline is proven end to end.
+The short version: read-only commands are always safe *except* while the
+sequencer is playing (the FILE subsystem is globally single-threaded — `app.py`
+and `sidecar/methods.py` both guard against this now); every write goes to a
+project slot with a checkpoint already taken, and `write_project` refuses the
+device's currently active slot unless you explicitly override it.
 
 This is unsupported, tolerated hobbyist reverse engineering. Not affiliated
 with or endorsed by Teenage Engineering.

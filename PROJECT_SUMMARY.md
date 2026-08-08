@@ -76,12 +76,14 @@ this project.
 
 ## Capability schema (`schema/ep133-capabilities.json`)
 
-**First-pass, hand-derived, not yet script-generated from the docs** — see
-Phase 1 of `PROJECT_PLAN.md`. Covers the 12 fader parameters, 6 FX types,
-device limits, transport constants, and a summary of the byte-weighted
-coverage table. Treat as a starting point to expand, not a finished
-artifact — the plan explicitly calls for parsing `project-json.md` and
-`project-format.md` programmatically rather than hand-maintaining this.
+**Done, script-generated** (2026-08-08) — `scripts/generate_capability_schema.py`
+owns the entire file end to end: pad record, pattern note events, pattern
+automation, scenes, song, the 12 fader parameters, 6 FX types, device
+limits, transport constants. Every field is source-cited (which doc,
+which byte offset) and confidence-graded using the source docs' own
+vocabulary. `EP133_MAPPING.md` is generated from the same script. Edit the
+script's constants, not the JSON directly — `tests/test_capability_schema.py`
+fails if they drift apart.
 
 ## Safety invariants (do not skip — full detail in the skill)
 
@@ -103,14 +105,33 @@ artifact — the plan explicitly calls for parsing `project-json.md` and
 
 ## Current status / where to resume
 
-**Phase 0 (repo audit) is done for the non-hardware parts**: repos cloned,
-primary source's test suite verified passing, first-pass capability schema
-drafted. **Not yet done**: anything requiring the EP-133 physically
-connected (`tools/identity.py`, `tools/read_project.py` against real
-hardware) — that has to happen in an environment with the device attached,
-i.e. your local Claude Code session, not here.
+**Stale-doc warning, fixed 2026-08-08:** this section used to say "Phase 0
+not done, connect the device and run identity.py to start." That happened
+hours ago and a lot has shipped since — read `README.md`'s "Status" and
+"What's implemented" sections for the actual current map before assuming
+anything below the "Verified in this environment" line above is still true.
 
-**Next concrete step:** with the device connected, run
-`python3 references/repos/ep-series-sysex/tools/identity.py` and confirm
-which product byte you're actually talking to, then proceed to Phase 0.4
-(golden fixtures from your own device) per `PROJECT_PLAN.md`.
+**Real status as of 2026-08-08, hardware-verified this session:**
+- Phase 0: done. Device identity, project reads, live MIDI all working.
+- Phase 1 (capability schema): done — script-generated, not hand-derived
+  (see `scripts/generate_capability_schema.py`; the "first-pass, hand-derived"
+  note above about `schema/ep133-capabilities.json` is itself now stale).
+- Phase 2 (golden fixtures): offline half done, 9 fixtures round-trip
+  cleanly. Hardware half (write→read-back→diff a fixture) not done.
+- Phase 3 (sidecar): `identity`/`read_project`/`list_sounds`/`compile`/
+  `write_project` implemented. `write_project` — the plan's first
+  device-*writing* method — is hardware-verified: checkpointed a real
+  project, cleared it on-device, restored it, confirmed byte-for-byte.
+  No UI wired to the sidecar yet.
+- Separately, ahead of the plan's own sequencing: a working Flask MVP
+  (`app.py`/`core/`/`web/index.html`) exists with a real browser UI,
+  covering pad triggering, transport, CC, live device feedback, and project
+  read/decode. It found and fixed three real playback-attribution bugs live
+  on hardware this session (see `PROJECT_PLAN.md`'s Phase 3 section and git
+  log for the incident writeups).
+- A `.ppak` (project + samples) backup tool exists (`core/pak.py`,
+  `scripts/backup_project.py`), verified against real hardware.
+
+**Next concrete step:** see README.md's "Status" section — the two
+surfaces (Flask MVP vs. sidecar) aren't unified, and that's the next real
+architectural decision, not a specific coding task.
