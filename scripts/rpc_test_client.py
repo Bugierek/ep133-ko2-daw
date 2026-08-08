@@ -11,19 +11,28 @@ Usage:
     python3 scripts/rpc_test_client.py read_project 1
     python3 scripts/rpc_test_client.py list_sounds
     python3 scripts/rpc_test_client.py write_project <project_number> <tar_json_or_path> [--allow-active-slot]
+    python3 scripts/rpc_test_client.py upload_sound <slot> <wav_path> [--name NAME] [--allow-overwrite]
 
 `compile` is pure/offline and safe to run any time. `identity`,
 `read_project`, and `list_sounds` talk to real hardware over MIDI -- only
 run those with the device connected and, per this session's hard-won rule,
 with someone actually watching it happen.
 
-`write_project` is the first device-*writing* method and has NOT been
-hardware-verified as of this script's last edit -- it refuses to run
-without an exact acknowledgement string (built in, you don't pass it) and
-refuses to target the device's currently active slot unless you pass
---allow-active-slot. Read the target project first (read_project) and keep
-that as your own recovery copy before using this. Scratch slot only until
-it's actually been proven on real hardware.
+`write_project` is the first device-*writing* method and IS hardware-
+verified (2026-08-08: checkpoint/clear/restore cycle against a real
+project, confirmed byte-for-byte). It refuses to run without an exact
+acknowledgement string (built in, you don't pass it) and refuses to target
+the device's currently active slot unless you pass --allow-active-slot.
+Read the target project first (read_project) and keep that as your own
+recovery copy before using this.
+
+`upload_sound` is built the same session but NOT hardware-verified yet --
+try it on an empty slot first (check with list_sounds) and read it back
+(TODO: no read-back-and-compare command here yet) to confirm before
+trusting it with a slot you care about. Refuses to overwrite an occupied
+slot unless you pass --allow-overwrite. WAV must be 16-bit PCM (device
+native rate is 46875 Hz mono, but other rates/channel counts are passed
+through as-is -- no resampling here).
 """
 from __future__ import annotations
 
@@ -31,6 +40,7 @@ import base64
 import json
 import subprocess
 import sys
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -101,6 +111,36 @@ def main(argv):
                 tar_base64=compiled["tarBase64"],
                 acknowledge=f"WRITE PROJECT {project_number}",
                 allow_active_slot=allow_active_slot,
+            )
+            print(json.dumps(result, indent=2))
+        elif command == "upload_sound":
+            if len(rest) < 2:
+                print("usage: upload_sound <slot> <wav_path> [--name NAME] [--allow-overwrite]")
+                return 1
+            slot = int(rest[0])
+            wav_path = Path(rest[1])
+            flags = rest[2:]
+            allow_overwrite = "--allow-overwrite" in flags
+            name = flags[flags.index("--name") + 1] if "--name" in flags else wav_path.stem[:20]
+
+            with wave.open(str(wav_path), "rb") as wf:
+                if wf.getsampwidth() != 2:
+                    print(f"error: {wav_path} is {wf.getsampwidth()*8}-bit; device wants 16-bit PCM")
+                    return 1
+                samplerate = wf.getframerate()
+                channels = wf.getnchannels()
+                pcm_bytes = wf.readframes(wf.getnframes())
+            print(f"{wav_path.name}: {len(pcm_bytes)} bytes PCM, {samplerate} Hz, {channels}ch, "
+                  f"uploading to slot {slot} as {name!r}...")
+            result = client.call(
+                "upload_sound",
+                slot=slot,
+                pcm_base64=base64.b64encode(pcm_bytes).decode("ascii"),
+                acknowledge=f"UPLOAD SOUND {slot}",
+                name=name,
+                samplerate=samplerate,
+                channels=channels,
+                allow_overwrite=allow_overwrite,
             )
             print(json.dumps(result, indent=2))
         else:

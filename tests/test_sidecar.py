@@ -180,6 +180,23 @@ class SidecarSubprocessTest(unittest.TestCase):
             process.terminate()
             process.wait(timeout=2)
 
+    def test_upload_sound_rejects_wrong_acknowledgement_before_touching_device(self):
+        from rpc_test_client import RpcClient  # noqa: E402
+
+        process = subprocess.Popen(
+            [sys.executable, "-m", "sidecar"],
+            cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            client = RpcClient(process)
+            with self.assertRaises(RuntimeError) as ctx:
+                client.call("upload_sound", slot=999, pcm_base64="", acknowledge="nope")
+            self.assertIn("acknowledge must be exactly", str(ctx.exception))
+        finally:
+            process.stdin.close()
+            process.terminate()
+            process.wait(timeout=2)
+
     def test_compile_is_lenient_about_missing_sections(self):
         """Documents the compiler's actual behavior (easy to assume the
         opposite): a doc with only 'schema' set still compiles -- the device

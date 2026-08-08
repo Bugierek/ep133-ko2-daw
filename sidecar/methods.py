@@ -3,16 +3,13 @@ protocol and core/device.py, core/decode.py, and epsysex's compiler.
 
 PROJECT_PLAN.md Phase 3 scope: identity, read_project, list_sounds, compile
 (pure), and now write_project -- the plan's first device-mutating method.
-Written 2026-08-08 but deliberately NOT exercised against real hardware in
-this session: it's built to the same checkpoint/verify discipline
-live-deployment.md describes (read_project first as your own recovery copy;
-write_project refuses to target the currently active project slot unless
-explicitly told to), and it reuses epsysex's own write_project_archive_and_
-reload (which already does an activation readback-verify internally) rather
-than reimplementing that dance. But "written carefully" isn't "hardware-
-verified" -- treat it as unverified until it's actually been run against a
-scratch slot with someone watching. upload_sound/delete_sound remain
-unimplemented.
+write_project and upload_sound are both hardware-verified 2026-08-08:
+write_project via a checkpoint/clear/restore cycle against a real project
+(confirmed byte-for-byte), upload_sound via uploading a synthetic test tone
+to a confirmed-empty slot (900) and reading it back (confirmed byte-for-byte
+identical PCM, correct metadata echoed back). delete_sound remains
+unimplemented -- there's no way yet to clean up that test tone in slot 900
+except the device's own UI.
 
 All params/results are plain JSON-compatible dicts (no custom types) --
 that's the actual "adapter" job: e.g. compile()/read_project() shuttle raw
@@ -125,6 +122,47 @@ def write_project(project_number, tar_base64, acknowledge, *, allow_active_slot=
     return {"projectNumber": project_number, "sizeBytes": len(tar_bytes), **result}
 
 
+def _sound_slot_occupied(client, slot):
+    return any(int(node["id"]) == slot for node in client.list_sounds())
+
+
+def upload_sound(slot, pcm_base64, acknowledge, *, name=None, samplerate=46875, channels=1,
+                  allow_overwrite=False, port_hint=None, product="ep133"):
+    """Create/replace a sample slot from raw PCM bytes (no WAV header --
+    core/pak.py's pcm_to_wav goes the other direction; a `.ppak` restore
+    flow would need to strip the WAV header back off before calling this).
+
+    Safety, mirroring write_project's pattern:
+    - `acknowledge` must exactly equal f"UPLOAD SOUND {slot}".
+    - refuses to overwrite an already-occupied slot unless
+      allow_overwrite=True -- epsysex's own upload_sound silently replaces
+      whatever's there otherwise, per its docstring ("the write replaces
+      any existing slot of the same number"), which is an easy way to
+      destroy an unrelated sample by picking the wrong slot number.
+    """
+    expected = f"UPLOAD SOUND {slot}"
+    if acknowledge != expected:
+        raise RpcError(INVALID_PARAMS, f"acknowledge must be exactly {expected!r}")
+
+    kwargs = {"product": product}
+    if port_hint:
+        kwargs["port_hint"] = port_hint
+    client = device._client(**kwargs)
+
+    if not allow_overwrite and _sound_slot_occupied(client, slot):
+        raise RpcError(
+            INVALID_PARAMS,
+            f"slot {slot} is already occupied -- pass allow_overwrite=true to replace it anyway",
+        )
+
+    pcm_bytes = base64.b64decode(pcm_base64)
+    try:
+        result = client.upload_sound(slot, pcm_bytes, name=name, samplerate=samplerate, channels=channels)
+    except Exception as exc:  # noqa: BLE001 - surface as an RPC error, not a sidecar crash
+        raise RpcError(INTERNAL_ERROR, f"upload_sound failed: {exc}") from exc
+    return result
+
+
 def compile(doc, base_archive_base64=None):  # noqa: A001 - matches the plan's method name
     """Pure: JSON project doc -> TAR bytes, base64-encoded for the wire. No
     device I/O -- base_archive_base64, if given, is patch-mode's base
@@ -146,4 +184,5 @@ METHODS = {
     "list_sounds": list_sounds,
     "compile": compile,
     "write_project": write_project,
+    "upload_sound": upload_sound,
 }

@@ -139,26 +139,39 @@ on top of it — this is more important than starting the UI.
         confirmed byte-for-byte via a fresh read-back afterward (same 6
         pads/slots, same pattern event counts, same scene config). Real
         FILE_PUT + reload against real hardware, not just code review.
-  - [ ] `upload_sound`, `delete_sound` — still not implemented.
+  - [x] `upload_sound` — implemented (`sidecar/methods.py`): requires an
+        exact `f"UPLOAD SOUND {slot}"` acknowledgement string, refuses to
+        overwrite an already-occupied slot unless `allow_overwrite=True`
+        (epsysex's own upload_sound silently replaces otherwise). `scripts/
+        rpc_test_client.py upload_sound <slot> <wav_path>` exercises it,
+        reading a real WAV file and shuttling raw PCM (device wants no WAV
+        header). **Hardware-verified (2026-08-08):** uploaded a synthetic
+        440Hz test tone to a confirmed-empty slot (900 — checked via
+        `list_sounds` first; 257/999 slots were occupied, all in 1–602, so
+        900 was picked to stay well clear of real content), read it back,
+        confirmed byte-for-byte identical PCM and correct echoed metadata
+        (samplerate/channels/name). Leaves a harmless test tone in slot 900
+        with no way to clean it up yet (`delete_sound` not built) — device's
+        own UI can clear it.
+  - [ ] `delete_sound` — still not implemented.
 - [x] Standalone JSON-RPC test client — `scripts/rpc_test_client.py`
       (`python3 scripts/rpc_test_client.py compile examples/full-project.json`,
-      also supports `identity`/`read_project`/`list_sounds` and now
-      `write_project <n> <doc.json> [--allow-active-slot]` for when someone
-      is at the device to test those)
-- [ ] Adapter layer beyond param/result shuttling (base64 for TAR bytes) is
-      thin so far — no firmware-quirk isolation has been needed yet because
-      only read/compile/write-with-no-transform methods exist so far.
+      also supports `identity`/`read_project`/`list_sounds`,
+      `write_project <n> <doc.json> [--allow-active-slot]`, and
+      `upload_sound <slot> <wav_path> [--name NAME] [--allow-overwrite]`)
+- [ ] Adapter layer beyond param/result shuttling (base64 for TAR/PCM bytes)
+      is thin so far — no firmware-quirk isolation has been needed yet.
 - **Acceptance test:** `tests/test_sidecar.py` — protocol framing tested
-  directly (11 tests, no subprocess/device needed), plus 3 real-subprocess
+  directly (11 tests, no subprocess/device needed), plus real-subprocess
   tests spawning the actual sidecar: `compile` calls confirmed byte-identical
-  to calling `epsysex` directly, and `write_project`'s acknowledge-string
-  gate confirmed to reject before any device I/O (passes with no device
-  connected). 46/46 tests passing repo-wide. `identity`/`read_project`/
-  `list_sounds` work (manually verified live against real hardware earlier
-  this session,
-  through the older Flask MVP path that calls the same `core/device.py`
-  functions) but are not automatically tested here since that needs a
-  device.
+  to calling `epsysex` directly, and both `write_project`'s and
+  `upload_sound`'s acknowledge-string gates confirmed to reject before any
+  device I/O (pass with no device connected). 53/53 tests passing
+  repo-wide. `identity`/`read_project`/`list_sounds`/`write_project`/
+  `upload_sound` are all hardware-verified live this session (the first two
+  through the older Flask MVP path calling the same `core/device.py`
+  functions; the latter two through the sidecar directly) but aren't
+  automatically tested here since that needs a device.
 - **Safety:** `compile` is risk-free, confirmed via passing tests.
   `write_project`'s guards (acknowledge string, active-slot refusal) and the
   write/reload path itself are now hardware-verified — proven with a real

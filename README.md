@@ -48,9 +48,9 @@ means run against a real EP-133 this session, not just reviewed.
 | `app.py` | Flask MVP server. Every route: connect, pad on/off, transport, CC, live events, identity, audition, project read. Guards every SysEx call with `is_playing()` — reading a project while the sequencer plays wedges the device (`err lfs 6327`), learned the hard way this session. | `python3 app.py`, browser at `localhost:5000` | Yes, extensively |
 | `web/index.html` | The only actual UI. Talks to `app.py`'s routes. | — | Yes |
 | `sidecar/protocol.py` | Line-delimited JSON-RPC 2.0 framing (chose this over LSP-style `Content-Length` framing — simpler, debuggable). No device logic. | `serve`, `handle_line` | N/A (pure, unit tested) |
-| `sidecar/methods.py` | The actual RPC surface: `identity`, `read_project`, `list_sounds`, `compile` (pure), `write_project` (the plan's first device-*writing* method). `upload_sound`/`delete_sound` not built yet. | `python3 -m sidecar` | `compile` yes (subprocess tests). `write_project` yes — **hardware-verified**: checkpointed project 9, cleared it on-device, restored it via `write_project`, confirmed byte-for-byte |
+| `sidecar/methods.py` | The actual RPC surface: `identity`, `read_project`, `list_sounds`, `compile` (pure), `write_project`, `upload_sound` (the plan's first two device-*writing* methods). `delete_sound` not built yet. | `python3 -m sidecar` | `compile` yes (subprocess tests). `write_project` and `upload_sound` — **hardware-verified**: `write_project` via a checkpoint/clear/restore cycle on project 9 (byte-for-byte confirmed); `upload_sound` via a synthetic test tone to a confirmed-empty slot (900), read back byte-for-byte identical |
 | `scripts/backup_project.py` | CLI: reads a project + all its referenced samples, writes a self-contained `.ppak`. | `python3 scripts/backup_project.py <n>` | Yes |
-| `scripts/rpc_test_client.py` | Standalone JSON-RPC client for exercising the sidecar without a UI. | `python3 scripts/rpc_test_client.py <compile\|identity\|read_project\|list_sounds\|write_project> ...` | Yes |
+| `scripts/rpc_test_client.py` | Standalone JSON-RPC client for exercising the sidecar without a UI. | `python3 scripts/rpc_test_client.py <compile\|identity\|read_project\|list_sounds\|write_project\|upload_sound> ...` | Yes |
 | `scripts/generate_capability_schema.py` | Generates `schema/ep133-capabilities.json` and `EP133_MAPPING.md` from source-cited, confidence-graded field data (pad record, pattern events, scenes, song, fader params, FX types). | `python3 scripts/generate_capability_schema.py` | N/A (pure data transform, tested) |
 | `scripts/listen_notes.py` | Live pad-numbering calibration tool — prints incoming MIDI notes as pads are pressed. This is the tool that originally exposed the documented pad-numbering table not matching real hardware. | `python3 scripts/listen_notes.py` | Yes |
 
@@ -69,8 +69,11 @@ already use — there wasn't a reason to invent a third:
   project TAR plus a real `.wav` for every sample slot it references, zipped
   per TE's own `.ppak` container format. Works even on a device that's never
   seen those samples before. **Backup side is built** (`scripts/
-  backup_project.py`); **restore side isn't** — unpacking a `.ppak` and
-  installing its samples needs `upload_sound`, which doesn't exist yet.
+  backup_project.py`) and **the write primitive it needs to restore exists
+  now too** (`upload_sound`, hardware-verified) — but there's no orchestration
+  script yet that unpacks a `.ppak` and drives `upload_sound`/`write_project`
+  for every sample + the project in one go. That's a straightforward
+  composition of two already-proven pieces, not a research gap.
 
 ## How to run things
 
@@ -83,6 +86,7 @@ source .venv/bin/activate && python3 app.py
 python3 scripts/rpc_test_client.py compile examples/full-project.json
 python3 scripts/rpc_test_client.py identity              # needs real hardware
 python3 scripts/rpc_test_client.py write_project <n> <doc.json> [--allow-active-slot]
+python3 scripts/rpc_test_client.py upload_sound <slot> <wav_path> [--name NAME] [--allow-overwrite]
 
 # Backup a project (project + all referenced samples)
 python3 scripts/backup_project.py <project_number>
