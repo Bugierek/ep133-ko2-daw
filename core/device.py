@@ -42,6 +42,14 @@ def audition_sound(slot, product=DEFAULT_PRODUCT, port_hint=None):
     return client.audition_sound(slot)
 
 
+def read_sound(slot, product=DEFAULT_PRODUCT, port_hint=None):
+    """Raw PCM bytes + metadata for a sample slot (read-only)."""
+    client = _client(product, port_hint)
+    pcm_bytes, meta = client.read_sound(slot)
+    metadata = client.get_sample_metadata(slot)
+    return {"slot": slot, "pcm_bytes": pcm_bytes, "meta": meta, "metadata": metadata}
+
+
 def read_project(project_number=1, product=DEFAULT_PRODUCT, port_hint=None, decode=True):
     """Read a project archive and, by default, decode it with core.decode."""
     client = _client(product, port_hint)

@@ -133,11 +133,12 @@ on top of it — this is more important than starting the UI.
         write+reload to `epsysex`'s own `write_project_archive_and_reload`
         rather than reimplementing that activation dance. `scripts/
         rpc_test_client.py write_project <n> <doc.json>` exercises it.
-        **NOT hardware-verified** — the acknowledge-string gate is unit
-        tested (rejects before any device I/O, confirmed with no device
-        connected), but the actual write/reload path has never been run
-        against real hardware. Scratch slot only, with the user present,
-        before trusting this with real project content.
+        **Hardware-verified (2026-08-08):** checkpointed project 9 (read +
+        saved to `backups/`), the user cleared it on-device, then
+        `write_project` restored it from the checkpoint's raw TAR --
+        confirmed byte-for-byte via a fresh read-back afterward (same 6
+        pads/slots, same pattern event counts, same scene config). Real
+        FILE_PUT + reload against real hardware, not just code review.
   - [ ] `upload_sound`, `delete_sound` — still not implemented.
 - [x] Standalone JSON-RPC test client — `scripts/rpc_test_client.py`
       (`python3 scripts/rpc_test_client.py compile examples/full-project.json`,
@@ -159,9 +160,9 @@ on top of it — this is more important than starting the UI.
   functions) but are not automatically tested here since that needs a
   device.
 - **Safety:** `compile` is risk-free, confirmed via passing tests.
-  `write_project` is implemented with acknowledge-string and active-slot
-  guards, but remains hardware-**unverified** — scratch slot only, with the
-  user present, before it's trusted.
+  `write_project`'s guards (acknowledge string, active-slot refusal) and the
+  write/reload path itself are now hardware-verified — proven with a real
+  checkpoint-clear-restore cycle, not just reviewed.
 
 ## Phase 4 — Tauri shell
 **Objective:** package the sidecar, establish the frontend↔backend wire

@@ -21,6 +21,7 @@ target/
 
 # Captures & device dumps (may contain your own project data)
 captures/
+backups/
 *.pak
 *.ppak
 *.tar
