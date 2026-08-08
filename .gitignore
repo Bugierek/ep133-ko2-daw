@@ -1,0 +1,33 @@
+# Third-party reference clones — NOT vendored into this repo.
+# Re-fetch with: ./scripts/fetch-references.sh
+# Reason: these are other people's repos under their own licenses (one is
+# AGPL-3.0). Keeping them out of our history avoids license entanglement and
+# ~12 MB of unrelated code. See PROJECT_SUMMARY.md for the source table.
+references/repos/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Node / Tauri
+node_modules/
+dist/
+target/
+.vite/
+
+# Captures & device dumps (may contain your own project data)
+captures/
+*.pak
+*.ppak
+*.tar
+*.syx
+
+# Claude Code per-machine permission state (the ko2-family-expert skill IS tracked)
+.claude/settings.local.json
+
+# OS
+.DS_Store

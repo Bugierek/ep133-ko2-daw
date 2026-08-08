@@ -1,0 +1,69 @@
+{
+  "_meta": {
+    "generated_from": "kmorrill/ep-series-sysex docs (coverage.md, midi-reference.md, project-json.md) + spot-checked source",
+    "firmware_of_record": "EP-133 OS 2.5.1 / EP-40 OS 2.5.1",
+    "confidence_vocabulary": {
+      "verified": "round-trip proven (bytes -> device -> measured audio/MIDI, or byte-exact write/readback)",
+      "observed": "consistent across corpora or explained in principle, not byte-exact validated",
+      "unknown": "flagged as open in the source repo's own coverage.md"
+    },
+    "note": "This is a first-pass generated schema for Phase 1 of the project plan. Regenerate/expand by parsing project-json.md and project-format.md programmatically -- this pass was hand-derived from the docs, not script-generated, and should be treated as a starting point."
+  },
+  "fader_parameters": {
+    "0": {"name": "LVL", "label": "Level", "range": [0, 32767], "writable": true, "confidence": "verified"},
+    "1": {"name": "PTC", "label": "Pitch", "range": [0, 32767], "writable": true, "confidence": "verified", "note": "32767 = +12 semitones note-out, 16384 = neutral (live-verified MIDI effect)"},
+    "2": {"name": "TIM", "label": "Time", "range": [0, 32767], "writable": true, "confidence": "observed"},
+    "3": {"name": "LPF", "label": "Low-pass", "range": [0, 32767], "writable": true, "confidence": "verified"},
+    "4": {"name": "HPF", "label": "High-pass", "range": [0, 32767], "writable": true, "confidence": "verified"},
+    "5": {"name": "FX", "label": "FX send", "range": [0, 32767], "writable": true, "confidence": "verified"},
+    "6": {"name": "ATK", "label": "Attack", "range": [0, 32767], "writable": true, "confidence": "verified"},
+    "7": {"name": "REL", "label": "Release", "range": [0, 32767], "writable": true, "confidence": "verified"},
+    "8": {"name": "PAN", "label": "Pan", "range": [0, 32767], "writable": true, "confidence": "verified"},
+    "9": {"name": "TUNE", "label": "Tune", "range": [0, 32767], "writable": true, "confidence": "verified"},
+    "10": {"name": "VEL", "label": "Velocity", "range": [0, 32767], "writable": true, "confidence": "verified", "note": "16384 halves velocity-out, 32767 = neutral (live-verified MIDI effect)"},
+    "11": {"name": "MOD", "label": "Modulation", "range": [0, 32767], "writable": true, "confidence": "verified"},
+    "_range_warning": "Values MUST stay 0-32767. Writing 0-65535-scaled values is a confirmed crash trigger (err fader 93)."
+  },
+  "fx_types": {
+    "0": {"name": "off", "params": {}},
+    "1": {"name": "delay", "params": {"x": "length", "y": "feedback"}},
+    "2": {"name": "reverb", "params": {"x": "length", "y": "color"}},
+    "3": {"name": "distortion", "params": {"x": "drive", "y": "color"}},
+    "4": {"name": "chorus", "params": {"x": "modulation", "y": "feedback"}},
+    "5": {"name": "filter", "params": {"x": "cutoff", "y": "resonance"}},
+    "6": {"name": "compressor", "params": {"x": "drive", "y": "speed"}},
+    "_confidence": "verified (all 6 types, both param banks -- per coverage.md 'solved highlights')",
+    "_open": "byte 4 sidechain enable/mode, bytes 8-11 (global wet? punch-in depth?), unused param-bank slots -- all unknown per coverage.md"
+  },
+  "device_limits": {
+    "sample_slots": {"range": [1, 999], "max_total_mb": 128, "native_rate_hz": 46875},
+    "projects": {"range": [1, 9]},
+    "groups_per_project": 4,
+    "pads_per_group": 12,
+    "tempo_bpm": {"range": [40, 399]},
+    "pattern_length_bars_max": 99,
+    "scenes_max": 99,
+    "song_positions_max": 99,
+    "sequencer_ppqn": 96
+  },
+  "transport": {
+    "manufacturer_id": "00 20 76",
+    "product_byte": {"ep133": "0x33", "ep40": "0x3C", "ep1320": "UNVERIFIED"},
+    "normal_frame_protocol_byte": "0x40",
+    "debug_frame_protocol_byte": "0x33",
+    "debug_frame_detection_warning": "Do NOT detect by 'product byte repeated' -- only matches EP-133 (33 33). EP-40 debug frames read 3c 33."
+  },
+  "coverage_summary_by_member": {
+    "pad_record_27B_x_48": {"mapped_pct": 96, "verified_pct": 90, "open": "byte 25 (inert), legato overlap, time-mode 2, trim-start width (u24 vs u32 dispute)"},
+    "pattern_member": {"mapped_pct": 95, "verified_pct": 90, "open": "header bytes 0/3, flag-byte values (playback-inert)"},
+    "settings_222_224B": {"mapped_pct": 90, "verified_pct": 70, "open": "bytes 0-3, 8-23, scale/root offsets (may be global not per-project)"},
+    "scenes_712B": {"mapped_pct": 94, "verified_pct": 85, "open": "header internals, trailer flags beyond byte 3, per-scene group mutes"},
+    "fx_settings_160B": {"mapped_pct": 80, "verified_pct": 65, "open": "byte 4 sidechain, bytes 8-11, unused param-bank slots"},
+    "byte_weighted_total": {"mapped_pct": 85, "verified_pct": 70}
+  },
+  "known_corrections_to_older_secondary_sources": [
+    "EP-40 product byte is 0x3C, not 0x33 (older sources assumed shared with EP-133)",
+    "FILE delete opcode is '0x06 <fid>', not '0x06 0x02' as some references show",
+    "Song-order activation: external MIDI start/clock plays the scene at the 1-based cursor (scenes trailer byte 3), looped -- the song list is NOT followed by external transport, only by on-device SONG-mode UI"
+  ]
+}
