@@ -157,6 +157,29 @@ class SidecarSubprocessTest(unittest.TestCase):
             process.terminate()
             process.wait(timeout=2)
 
+    def test_write_project_rejects_wrong_acknowledgement_before_touching_device(self):
+        """write_project's acknowledge-string check runs before any device
+        connection is attempted -- confirmed by the fact this test passes
+        with no EP-133 connected at all. Real device I/O (and the
+        active-slot guard beyond the acknowledge string) is NOT covered
+        here; that needs actual hardware and a human watching, which this
+        test suite must never assume it has."""
+        from rpc_test_client import RpcClient  # noqa: E402
+
+        process = subprocess.Popen(
+            [sys.executable, "-m", "sidecar"],
+            cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            client = RpcClient(process)
+            with self.assertRaises(RuntimeError) as ctx:
+                client.call("write_project", project_number=9, tar_base64="", acknowledge="nope")
+            self.assertIn("acknowledge must be exactly", str(ctx.exception))
+        finally:
+            process.stdin.close()
+            process.terminate()
+            process.wait(timeout=2)
+
     def test_compile_is_lenient_about_missing_sections(self):
         """Documents the compiler's actual behavior (easy to assume the
         opposite): a doc with only 'schema' set still compiles -- the device

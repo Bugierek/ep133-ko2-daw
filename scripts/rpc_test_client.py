@@ -10,11 +10,20 @@ Usage:
     python3 scripts/rpc_test_client.py identity
     python3 scripts/rpc_test_client.py read_project 1
     python3 scripts/rpc_test_client.py list_sounds
+    python3 scripts/rpc_test_client.py write_project <project_number> <tar_json_or_path> [--allow-active-slot]
 
 `compile` is pure/offline and safe to run any time. `identity`,
 `read_project`, and `list_sounds` talk to real hardware over MIDI -- only
 run those with the device connected and, per this session's hard-won rule,
 with someone actually watching it happen.
+
+`write_project` is the first device-*writing* method and has NOT been
+hardware-verified as of this script's last edit -- it refuses to run
+without an exact acknowledgement string (built in, you don't pass it) and
+refuses to target the device's currently active slot unless you pass
+--allow-active-slot. Read the target project first (read_project) and keep
+that as your own recovery copy before using this. Scratch slot only until
+it's actually been proven on real hardware.
 """
 from __future__ import annotations
 
@@ -76,6 +85,24 @@ def main(argv):
                   f"{len(result['project']['pads'])} pad records decoded")
         elif command == "list_sounds":
             print(json.dumps(client.call("list_sounds"), indent=2))
+        elif command == "write_project":
+            if len(rest) < 2:
+                print("usage: write_project <project_number> <tar_json_or_path> [--allow-active-slot]")
+                return 1
+            project_number = int(rest[0])
+            allow_active_slot = "--allow-active-slot" in rest[2:]
+            source_path = Path(rest[1])
+            doc = json.loads(source_path.read_text())
+            compiled = client.call("compile", doc=doc)
+            print(f"compiled -> {compiled['sizeBytes']} bytes; writing to project {project_number}...")
+            result = client.call(
+                "write_project",
+                project_number=project_number,
+                tar_base64=compiled["tarBase64"],
+                acknowledge=f"WRITE PROJECT {project_number}",
+                allow_active_slot=allow_active_slot,
+            )
+            print(json.dumps(result, indent=2))
         else:
             print(f"unknown command {command!r}\n\n{__doc__}")
             return 1

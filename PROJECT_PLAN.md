@@ -124,31 +124,44 @@ on top of it — this is more important than starting the UI.
       over LSP-style `Content-Length` framing: simpler, debuggable, plenty
       for a local subprocess — see protocol.py's docstring for the full
       reasoning). Run: `python3 -m sidecar`.
-  - [ ] `write_project`, `upload_sound`, `delete_sound` — **deliberately not
-        implemented yet.** These are the plan's first device-mutating
-        methods; shipping them untested against real hardware in the same
-        pass as everything else would repeat this session's actual
-        SysEx-crash incident. Do these as their own reviewed,
-        scratch-slot-verified change, with the user present at the device.
+  - [x] `write_project` — implemented (`sidecar/methods.py`): requires an
+        exact `f"WRITE PROJECT {project_number}"` acknowledgement string
+        (mirrors `sound_tool.py`'s `--acknowledge-delete` convention),
+        refuses to target the device's currently active project slot unless
+        `allow_active_slot=True`, does not auto-checkpoint (caller calls
+        `read_project` first and keeps the result), and delegates the actual
+        write+reload to `epsysex`'s own `write_project_archive_and_reload`
+        rather than reimplementing that activation dance. `scripts/
+        rpc_test_client.py write_project <n> <doc.json>` exercises it.
+        **NOT hardware-verified** — the acknowledge-string gate is unit
+        tested (rejects before any device I/O, confirmed with no device
+        connected), but the actual write/reload path has never been run
+        against real hardware. Scratch slot only, with the user present,
+        before trusting this with real project content.
+  - [ ] `upload_sound`, `delete_sound` — still not implemented.
 - [x] Standalone JSON-RPC test client — `scripts/rpc_test_client.py`
       (`python3 scripts/rpc_test_client.py compile examples/full-project.json`,
-      also supports `identity`/`read_project`/`list_sounds` for when someone
+      also supports `identity`/`read_project`/`list_sounds` and now
+      `write_project <n> <doc.json> [--allow-active-slot]` for when someone
       is at the device to test those)
 - [ ] Adapter layer beyond param/result shuttling (base64 for TAR bytes) is
       thin so far — no firmware-quirk isolation has been needed yet because
-      only read/compile methods exist. Revisit once `write_project` lands.
+      only read/compile/write-with-no-transform methods exist so far.
 - **Acceptance test:** `tests/test_sidecar.py` — protocol framing tested
-  directly (11 tests, no subprocess/device needed), plus 2 real-subprocess
-  tests spawning the actual sidecar and calling `compile` through the actual
-  standalone client, confirmed byte-identical to calling `epsysex` directly.
-  45/45 tests passing repo-wide. `identity`/`read_project`/`list_sounds`
-  work (manually verified live against real hardware earlier this session,
+  directly (11 tests, no subprocess/device needed), plus 3 real-subprocess
+  tests spawning the actual sidecar: `compile` calls confirmed byte-identical
+  to calling `epsysex` directly, and `write_project`'s acknowledge-string
+  gate confirmed to reject before any device I/O (passes with no device
+  connected). 46/46 tests passing repo-wide. `identity`/`read_project`/
+  `list_sounds` work (manually verified live against real hardware earlier
+  this session,
   through the older Flask MVP path that calls the same `core/device.py`
   functions) but are not automatically tested here since that needs a
   device.
-- **Safety:** `compile` is risk-free, confirmed via 45 passing tests.
-  `write_project` remains the first device-mutating method — scratch slot
-  only, not started.
+- **Safety:** `compile` is risk-free, confirmed via passing tests.
+  `write_project` is implemented with acknowledge-string and active-slot
+  guards, but remains hardware-**unverified** — scratch slot only, with the
+  user present, before it's trusted.
 
 ## Phase 4 — Tauri shell
 **Objective:** package the sidecar, establish the frontend↔backend wire
