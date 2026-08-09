@@ -267,6 +267,16 @@ label anything that's a PC-side approximation vs. actual hardware behavior
 Per v2 Phase 5's scene/song content: enforce the four-group-reference
 invariant structurally in the UI, not just as a validation error message.
 
+- [x] Read-only visualization started 2026-08-09 (`desktop/src/components/
+      SceneBrowser.tsx`): table of all defined scenes (per-group pattern
+      assignment, time signature), cursor scene highlighted (the one
+      external MIDI start actually plays), song list shown separately.
+      Same no-new-device-I/O groundwork pattern as Phase 6's PatternView --
+      driven entirely by `read_project`'s existing output.
+- [ ] Actual scene *editing* (author group-pattern assignments, enforce the
+      four-group-reference invariant before write, not just error on it) —
+      not started. Same for song-list editing.
+
 ## Phase 9 — Hardware workflow: backup, transfer, verify, rollback
 - [ ] Every transfer automatically creates a version-history checkpoint
       (git-like project history — cheap to add, valuable in a live session
