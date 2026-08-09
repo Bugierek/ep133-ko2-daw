@@ -169,28 +169,33 @@ on top of it — this is more important than starting the UI.
         `list_sounds` first; 257/999 slots were occupied, all in 1–602, so
         900 was picked to stay well clear of real content), read it back,
         confirmed byte-for-byte identical PCM and correct echoed metadata
-        (samplerate/channels/name). Leaves a harmless test tone in slot 900
-        with no way to clean it up yet (`delete_sound` not built) — device's
-        own UI can clear it.
-  - [ ] `delete_sound` — still not implemented.
+        (samplerate/channels/name). Leaves a harmless test tone in slot 900,
+        now cleanable via `delete_sound` (implemented, see below) — device's
+        own UI works too.
+  - [x] `delete_sound` — implemented (2026-08-09), same acknowledge-string
+        pattern (`f"DELETE SOUND {slot}"`). **Not yet hardware-verified** --
+        deleting the slot-900 test tone would be its first real test.
+  - [x] `backup_project`/`restore_ppak` — composite RPC methods (2026-08-09)
+        so the UI doesn't orchestrate read_project + N×read_sound +
+        zip-building, or unzip + N×upload_sound + write_project, itself.
+        `backup_project` is hardware-verified (via the CLI script it
+        parallels). `restore_ppak` is not yet run end to end, though both
+        primitives it composes (`upload_sound`, `write_project`) are.
 - [x] Standalone JSON-RPC test client — `scripts/rpc_test_client.py`
       (`python3 scripts/rpc_test_client.py compile examples/full-project.json`,
       also supports `identity`/`read_project`/`list_sounds`,
-      `write_project <n> <doc.json> [--allow-active-slot]`, and
+      `write_project <n> <doc.json> [--allow-active-slot]`,
+      `delete_sound <slot>`, `backup_project <n>`, `restore_ppak`, and
       `upload_sound <slot> <wav_path> [--name NAME] [--allow-overwrite]`)
 - [ ] Adapter layer beyond param/result shuttling (base64 for TAR/PCM bytes)
       is thin so far — no firmware-quirk isolation has been needed yet.
-- **Acceptance test:** `tests/test_sidecar.py` — protocol framing tested
-  directly (11 tests, no subprocess/device needed), plus real-subprocess
-  tests spawning the actual sidecar: `compile` calls confirmed byte-identical
-  to calling `epsysex` directly, and both `write_project`'s and
-  `upload_sound`'s acknowledge-string gates confirmed to reject before any
-  device I/O (pass with no device connected). 53/53 tests passing
-  repo-wide. `identity`/`read_project`/`list_sounds`/`write_project`/
-  `upload_sound` are all hardware-verified live this session (the first two
-  through the older Flask MVP path calling the same `core/device.py`
-  functions; the latter two through the sidecar directly) but aren't
-  automatically tested here since that needs a device.
+- **Acceptance test:** `tests/test_sidecar.py` (framing + 4 acknowledge-gate
+  subprocess tests) + `tests/test_notifier.py` (live-event push, including a
+  4-thread/200-notification concurrency test) — 62/62 tests passing
+  repo-wide as of 2026-08-09. `identity`/`read_project`/`list_sounds`/
+  `write_project`/`upload_sound`/`backup_project` are hardware-verified live
+  this session; `delete_sound`/`restore_ppak` are built and safety-gate
+  tested but not yet run against real hardware.
 - **Safety:** `compile` is risk-free, confirmed via passing tests.
   `write_project`'s guards (acknowledge string, active-slot refusal) and the
   write/reload path itself are now hardware-verified — proven with a real
@@ -200,11 +205,33 @@ on top of it — this is more important than starting the UI.
 **Objective:** package the sidecar, establish the frontend↔backend wire
 protocol.
 
-- [ ] Bundle the Python sidecar per Tauri's sidecar mechanism
-- [ ] Frontend JSON-RPC client, matching Phase 3's protocol
-- [ ] Basic shell: connect/identity screen, nothing else yet
-- **Acceptance test:** the Tauri app launches, spawns the sidecar,
-  successfully calls `identity` and displays the result.
+Started 2026-08-09 (decision made explicitly: build the real Tauri app now
+rather than keep patching the Flask MVP). Went further than "basic shell" —
+see `docs/control-surface-design.md` for the design behind it.
+
+- [x] Frontend JSON-RPC client, matching Phase 3's protocol — `desktop/
+      src-tauri/src/sidecar.rs` spawns `python3 -m sidecar` (preferring the
+      project's own `.venv`) and bridges request/response (by id) plus
+      server-push notifications (no id → forwarded as a `device-event`
+      Tauri event) to `desktop/src/hooks/useSidecar.ts` /
+      `useLiveEvents.ts`. Dev-mode path resolution only (`CARGO_MANIFEST_DIR`-
+      relative) — not yet packaged as a bundled sidecar binary, see
+      sidecar.rs's module docs for exactly where that plugs in later.
+- [x] Basic shell, and beyond: connect/identity, a live pad
+      grid + group selector (physical-label based, matches this session's
+      standing convention) with correct playback-vs-press attribution via
+      the live-event push, transport bar, live activity feed, project
+      browser, sample browser, and a backup/restore panel wired to the new
+      composite `backup_project`/`restore_ppak` RPC methods.
+- [ ] Bundle the Python sidecar per Tauri's sidecar mechanism — still dev-
+      mode only (see above).
+- [ ] FX knobs (CC12/13) — deliberately deferred, see control-surface-
+      design.md's "one-way control only" caveat.
+- **Acceptance test:** both sides build clean (`npm run build` — tsc +
+  vite; `cargo build`, a full debug build not just `cargo check`) — verified
+  2026-08-09. **Not yet run as a live desktop app against real hardware**
+  (`npm run tauri dev`) — needs the user present, same rule as every other
+  live-device action this session.
 
 ## Phase 5 — Sample + pad editor
 *(as in v2 Phase 3–4's sample/pad content, now built on the sidecar+adapter

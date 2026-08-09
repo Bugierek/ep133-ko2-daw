@@ -11,28 +11,42 @@ audio-recording DAW.
 
 ## Status
 
-There are **two working surfaces right now, not yet unified** — that split is
+There are **two UIs right now, at different stages of proof** — that split is
 the single most important thing to understand before touching this repo:
 
 1. **The Flask MVP** (`app.py` + `core/` + `web/index.html`) — a real,
-   browser-based control surface. This is what has an actual UI today: pad
-   triggering, transport, CC knobs, a live device-feedback feed, project
-   read/decode. Run it, click things, it works, hardware-verified.
-2. **The JSON-RPC sidecar** (`sidecar/`) — the first piece of
-   `PROJECT_PLAN.md`'s intended Tauri+React architecture. It has real,
-   hardware-verified methods (including the first device-*write* capability,
-   `write_project`) but **no UI at all** — it's driven by a CLI test client
-   (`scripts/rpc_test_client.py`) or ad hoc scripts, not by `web/index.html`.
+   browser-based control surface. Pad triggering, transport, CC knobs, a live
+   device-feedback feed, project read/decode. Run it, click things, it works,
+   hardware-verified extensively.
+2. **The Tauri desktop app** (`desktop/`) — the real target architecture from
+   `PROJECT_PLAN.md`, started 2026-08-09. A React+TypeScript control surface
+   (pad grid + group selector using physical labels, transport bar, live
+   activity feed, project/sample browsers, backup/restore panel) talking to
+   the Python sidecar (`sidecar/`) over JSON-RPC via a Rust bridge
+   (`desktop/src-tauri/src/sidecar.rs`) that also pushes live device events
+   to the UI in real time (no polling). **Builds clean end to end** (`npm run
+   build` + a full `cargo build`) but **has not been run as a live app
+   against real hardware yet** — that's the next thing to actually do, not a
+   research gap. See `docs/control-surface-design.md` for the design (and its
+   honest list of what the device's protocol does *not* let a UI mirror —
+   screen contents, system-global settings, live knob position).
 
-Nothing routes between them. The Flask MVP can't call `write_project`; the
-sidecar has no browser front end. Closing that gap (or deciding not to, and
-just building the write-capable UI directly onto the Flask MVP instead of
-waiting for the full Tauri rewrite) is the next real architectural decision —
-see `PROJECT_PLAN.md`.
+The sidecar (`sidecar/`) itself is real and hardware-verified independent of
+either UI: `identity`/`read_project`/`list_sounds`/`write_project`/
+`upload_sound`/`backup_project` have all been run against a real EP-133 this
+session (including the plan's first two device-*write* methods). It's also
+drivable standalone via `scripts/rpc_test_client.py` without either UI.
 
-**Test suite**: `.venv` + `pytest tests/` — currently 52 tests, all passing,
-covering the scheduler, the safety guard, capability schema coverage, golden
-fixture round-trips, sidecar protocol framing, and the `.ppak` backup format.
+The Flask MVP and the Tauri app are independent front ends to overlapping-but-
+different backends (Flask talks to `core/` directly; Tauri talks to `core/`
+*through* the sidecar) — they don't share state or route to each other. That's
+fine for now; the Flask MVP stays useful as the hardware-proven fallback while
+the Tauri app catches up to actually being run live.
+
+**Test suite**: `.venv` + `pytest tests/` — 62 tests, all passing, covering
+the scheduler, the safety guard, capability schema coverage, golden fixture
+round-trips, sidecar protocol framing, live-event push (including a
+4-thread concurrency test), and the `.ppak` backup format.
 
 ## What's implemented — the map
 
@@ -46,9 +60,11 @@ means run against a real EP-133 this session, not just reviewed.
 | `core/decode.py` | Pure decoder: project TAR bytes → JSON (`ep.project.v1` shape). No device I/O, no `epsysex` dependency. | `decode_project` | Yes (real device data, all session) + 9 golden-fixture round-trips through the real compiler |
 | `core/pak.py` | Builds a real `.ppak` (project + every sample it references, zipped per TE's own container format) — see "Two kinds of backup" below. | `build_ppak`, `pcm_to_wav` | Yes — `scripts/backup_project.py 9` produced a real, valid 5.4MB `.ppak` |
 | `app.py` | Flask MVP server. Every route: connect, pad on/off, transport, CC, live events, identity, audition, project read. Guards every SysEx call with `is_playing()` — reading a project while the sequencer plays wedges the device (`err lfs 6327`), learned the hard way this session. | `python3 app.py`, browser at `localhost:5000` | Yes, extensively |
-| `web/index.html` | The only actual UI. Talks to `app.py`'s routes. | — | Yes |
-| `sidecar/protocol.py` | Line-delimited JSON-RPC 2.0 framing (chose this over LSP-style `Content-Length` framing — simpler, debuggable). No device logic. | `serve`, `handle_line` | N/A (pure, unit tested) |
-| `sidecar/methods.py` | The actual RPC surface: `identity`, `read_project`, `list_sounds`, `compile` (pure), `write_project`, `upload_sound` (the plan's first two device-*writing* methods). `delete_sound` not built yet. | `python3 -m sidecar` | `compile` yes (subprocess tests). `write_project` and `upload_sound` — **hardware-verified**: `write_project` via a checkpoint/clear/restore cycle on project 9 (byte-for-byte confirmed); `upload_sound` via a synthetic test tone to a confirmed-empty slot (900), read back byte-for-byte identical |
+| `web/index.html` | The Flask MVP's UI. Talks to `app.py`'s routes. | — | Yes |
+| `sidecar/protocol.py` | Line-delimited JSON-RPC 2.0 framing (chose this over LSP-style `Content-Length` framing — simpler, debuggable), plus `Notifier` for server-push notifications (thread-safe, shares a lock with response writes). No device logic. | `serve`, `handle_line`, `Notifier` | N/A (pure, unit tested) |
+| `sidecar/notifier.py` | Polls `live_midi.get_events()` at ~33Hz, forwards each as a `device_event` push notification — the live-data path the Tauri UI's activity feed and pad grid depend on. | `start(notifier)` | N/A (pure/offline, unit tested incl. concurrency) |
+| `sidecar/methods.py` | The RPC surface: live control (`connect`, `pad_on`/`off`, `transport_*`, `send_cc`, `get_events`), FILE-protocol (`identity`, `read_project`, `list_sounds`, `compile`, `write_project`, `upload_sound`, `delete_sound`), and composites (`backup_project`, `restore_ppak`). Every FILE-protocol method is guarded by the same `is_playing()` check as `app.py` — added *because* live control methods now exist here too (see PROJECT_PLAN.md Phase 3). | `python3 -m sidecar` | `compile`/`write_project`/`upload_sound`/`backup_project` hardware-verified; `delete_sound`/`restore_ppak` built + safety-gate tested, not yet run live |
+| `desktop/` | The Tauri app — see "Status" above. `src-tauri/src/sidecar.rs` (Rust↔Python bridge), `src/hooks/` (RPC + live-event client), `src/components/` (control surface UI). | `npm run tauri dev` (from `desktop/`) | Builds clean end to end; not yet run live |
 | `scripts/backup_project.py` | CLI: reads a project + all its referenced samples, writes a self-contained `.ppak`. | `python3 scripts/backup_project.py <n>` | Yes |
 | `scripts/rpc_test_client.py` | Standalone JSON-RPC client for exercising the sidecar without a UI. | `python3 scripts/rpc_test_client.py <compile\|identity\|read_project\|list_sounds\|write_project\|upload_sound> ...` | Yes |
 | `scripts/generate_capability_schema.py` | Generates `schema/ep133-capabilities.json` and `EP133_MAPPING.md` from source-cited, confidence-graded field data (pad record, pattern events, scenes, song, fader params, FX types). | `python3 scripts/generate_capability_schema.py` | N/A (pure data transform, tested) |
@@ -78,18 +94,26 @@ already use — there wasn't a reason to invent a third:
 ## How to run things
 
 ```sh
-# Flask MVP (the actual UI)
+# Flask MVP (proven UI)
 source .venv/bin/activate && python3 app.py
 # open http://127.0.0.1:5000
 
-# Sidecar (no UI — CLI only)
+# Tauri desktop app (real target UI, not yet run live)
+cd desktop && npm install && npm run tauri dev
+
+# Sidecar directly, no UI — CLI only
 python3 scripts/rpc_test_client.py compile examples/full-project.json
 python3 scripts/rpc_test_client.py identity              # needs real hardware
 python3 scripts/rpc_test_client.py write_project <n> <doc.json> [--allow-active-slot]
 python3 scripts/rpc_test_client.py upload_sound <slot> <wav_path> [--name NAME] [--allow-overwrite]
+python3 scripts/rpc_test_client.py delete_sound <slot>
+python3 scripts/rpc_test_client.py backup_project <n>
+python3 scripts/rpc_test_client.py restore_ppak <ppak_path> <n> [--allow-active-slot] [--allow-overwrite]
 
-# Backup a project (project + all referenced samples)
+# Backup a project (project + all referenced samples) -- standalone script,
+# same operation backup_project the RPC method above also does
 python3 scripts/backup_project.py <project_number>
+python3 scripts/restore_ppak.py <ppak_path> <project_number> [--allow-active-slot] [--allow-overwrite]
 
 # Regenerate the capability schema + docs after editing its source constants
 python3 scripts/generate_capability_schema.py

@@ -2,14 +2,15 @@
 protocol and core/device.py, core/decode.py, and epsysex's compiler.
 
 PROJECT_PLAN.md Phase 3 scope: identity, read_project, list_sounds, compile
-(pure), and now write_project -- the plan's first device-mutating method.
-write_project and upload_sound are both hardware-verified 2026-08-08:
-write_project via a checkpoint/clear/restore cycle against a real project
-(confirmed byte-for-byte), upload_sound via uploading a synthetic test tone
-to a confirmed-empty slot (900) and reading it back (confirmed byte-for-byte
-identical PCM, correct metadata echoed back). delete_sound remains
-unimplemented -- there's no way yet to clean up that test tone in slot 900
-except the device's own UI.
+(pure), write_project, upload_sound, delete_sound, plus the composite
+backup_project/restore_ppak. write_project and upload_sound are both
+hardware-verified 2026-08-08: write_project via a checkpoint/clear/restore
+cycle against a real project (confirmed byte-for-byte), upload_sound via
+uploading a synthetic test tone to a confirmed-empty slot (900) and reading
+it back (confirmed byte-for-byte identical PCM, correct metadata echoed
+back). delete_sound is built the same session but NOT hardware-verified --
+it would be the natural way to clean up that test tone in slot 900, which
+would also double as its first real test.
 
 All params/results are plain JSON-compatible dicts (no custom types) --
 that's the actual "adapter" job: e.g. compile()/read_project() shuttle raw
@@ -225,6 +226,27 @@ def upload_sound(slot, pcm_base64, acknowledge, *, name=None, samplerate=46875, 
     return result
 
 
+def delete_sound(slot, acknowledge, *, port_hint=None, product="ep133"):
+    """Delete a sample slot -- destructive, no undo once the device
+    confirms it (epsysex's delete_file docstring calls this "destructive
+    removal" for a reason). Same acknowledge-string pattern as write_project/
+    upload_sound: exact match required, no bare boolean flag."""
+    expected = f"DELETE SOUND {slot}"
+    if acknowledge != expected:
+        raise RpcError(INVALID_PARAMS, f"acknowledge must be exactly {expected!r}")
+    _refuse_if_playing()
+
+    kwargs = {"product": product}
+    if port_hint:
+        kwargs["port_hint"] = port_hint
+    client = device._client(**kwargs)
+    try:
+        client.delete_sound(slot)
+    except Exception as exc:  # noqa: BLE001 - surface as an RPC error, not a sidecar crash
+        raise RpcError(INTERNAL_ERROR, f"delete_sound failed: {exc}") from exc
+    return {"slot": slot, "deleted": True}
+
+
 def backup_project(project_number, out_path=None, port_hint=None, product="ep133"):
     """Composite: read a project + every sample it references, write a
     self-contained .ppak. Same operation as scripts/backup_project.py, as
@@ -346,6 +368,7 @@ METHODS = {
     "compile": compile,
     "write_project": write_project,
     "upload_sound": upload_sound,
+    "delete_sound": delete_sound,
     "backup_project": backup_project,
     "restore_ppak": restore_ppak,
 }

@@ -12,27 +12,37 @@ Usage:
     python3 scripts/rpc_test_client.py list_sounds
     python3 scripts/rpc_test_client.py write_project <project_number> <tar_json_or_path> [--allow-active-slot]
     python3 scripts/rpc_test_client.py upload_sound <slot> <wav_path> [--name NAME] [--allow-overwrite]
+    python3 scripts/rpc_test_client.py delete_sound <slot>
+    python3 scripts/rpc_test_client.py backup_project <project_number>
+    python3 scripts/rpc_test_client.py restore_ppak <ppak_path> <project_number> [--allow-active-slot] [--allow-overwrite]
 
 `compile` is pure/offline and safe to run any time. `identity`,
 `read_project`, and `list_sounds` talk to real hardware over MIDI -- only
 run those with the device connected and, per this session's hard-won rule,
 with someone actually watching it happen.
 
-`write_project` is the first device-*writing* method and IS hardware-
-verified (2026-08-08: checkpoint/clear/restore cycle against a real
-project, confirmed byte-for-byte). It refuses to run without an exact
-acknowledgement string (built in, you don't pass it) and refuses to target
-the device's currently active slot unless you pass --allow-active-slot.
+`write_project` and `upload_sound` are both hardware-verified (2026-08-08):
+write_project via a checkpoint/clear/restore cycle against a real project
+(confirmed byte-for-byte); upload_sound via a synthetic test tone uploaded
+to a confirmed-empty slot (900) and read back (confirmed byte-for-byte
+identical PCM, correct metadata echoed). Both refuse to run without an
+exact acknowledgement string (built in, you don't pass it); write_project
+refuses the device's active slot unless you pass --allow-active-slot,
+upload_sound refuses an occupied slot unless you pass --allow-overwrite.
 Read the target project first (read_project) and keep that as your own
-recovery copy before using this.
+recovery copy before using write_project.
 
-`upload_sound` is built the same session but NOT hardware-verified yet --
-try it on an empty slot first (check with list_sounds) and read it back
-(TODO: no read-back-and-compare command here yet) to confirm before
-trusting it with a slot you care about. Refuses to overwrite an occupied
-slot unless you pass --allow-overwrite. WAV must be 16-bit PCM (device
-native rate is 46875 Hz mono, but other rates/channel counts are passed
-through as-is -- no resampling here).
+`delete_sound` is built but NOT hardware-verified yet -- destructive, no
+undo. `backup_project`/`restore_ppak` are the composite operations (project
++ every referenced sample, as a single .ppak); backup_project is
+hardware-verified (produced a real, valid 5.4MB .ppak from project 9),
+restore_ppak is not yet (its two primitives, upload_sound and write_project,
+are each individually verified, but the composed orchestration hasn't been
+run end to end against real hardware).
+
+WAV files passed to upload_sound must be 16-bit PCM (device native rate is
+46875 Hz mono, but other rates/channel counts are passed through as-is --
+no resampling here).
 """
 from __future__ import annotations
 
@@ -141,6 +151,37 @@ def main(argv):
                 samplerate=samplerate,
                 channels=channels,
                 allow_overwrite=allow_overwrite,
+            )
+            print(json.dumps(result, indent=2))
+        elif command == "delete_sound":
+            if not rest:
+                print("usage: delete_sound <slot>")
+                return 1
+            slot = int(rest[0])
+            result = client.call("delete_sound", slot=slot, acknowledge=f"DELETE SOUND {slot}")
+            print(json.dumps(result, indent=2))
+        elif command == "backup_project":
+            if not rest:
+                print("usage: backup_project <project_number>")
+                return 1
+            project_number = int(rest[0])
+            print(f"backing up project {project_number} (reads every referenced sample, can take a while)...")
+            result = client.call("backup_project", project_number=project_number)
+            print(json.dumps(result, indent=2))
+        elif command == "restore_ppak":
+            if len(rest) < 2:
+                print("usage: restore_ppak <ppak_path> <project_number> [--allow-active-slot] [--allow-overwrite]")
+                return 1
+            ppak_path = rest[0]
+            project_number = int(rest[1])
+            flags = rest[2:]
+            result = client.call(
+                "restore_ppak",
+                ppak_path=ppak_path,
+                project_number=project_number,
+                acknowledge=f"WRITE PROJECT {project_number}",
+                allow_active_slot="--allow-active-slot" in flags,
+                allow_overwrite="--allow-overwrite" in flags,
             )
             print(json.dumps(result, indent=2))
         else:
