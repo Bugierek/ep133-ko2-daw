@@ -237,8 +237,25 @@ see `docs/control-surface-design.md` for the design behind it.
 *(as in v2 Phase 3–4's sample/pad content, now built on the sidecar+adapter
 rather than calling CLI tools directly)*
 
+- [x] Pad grid already shows live assignment + sample name (Phase 4's
+      control surface work covers the "editor surface exists" part); actual
+      *editing* of pad params (trim/pitch/pan/envelope/play mode -- the
+      26-byte pad record) not started.
+
 ## Phase 6 — Pattern editor
 Step sequencer + piano-roll, per v2 Phase 4.
+
+- [x] Read-only visualization started 2026-08-09 (`desktop/src/components/
+      PatternView.tsx` + `PatternBrowser.tsx`): timeline view of a
+      pattern's note events (positioned by tick, labeled by physical pad
+      label) and fader-automation lane, driven entirely by `read_project`'s
+      already-decoded output -- no new device I/O. This is real groundwork
+      for the eventual piano-roll/step-sequencer *editor*, not the editor
+      itself -- no editing capability yet (nothing writes pattern data;
+      `write_project` exists but nothing constructs a modified pattern to
+      feed it).
+- [ ] Actual editing (add/move/delete note events, then compile + write
+      the result) — not started.
 
 ## Phase 7 — Automation + FX
 Per v2 Phases 5–6: 12 fader parameters clamped to `0…32767` in the UI
