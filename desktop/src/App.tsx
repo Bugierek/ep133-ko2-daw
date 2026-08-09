@@ -7,9 +7,11 @@ import { ActivityFeed } from "./components/ActivityFeed";
 import { ProjectBrowser } from "./components/ProjectBrowser";
 import { SampleBrowser } from "./components/SampleBrowser";
 import { BackupRestorePanel } from "./components/BackupRestorePanel";
+import { PatternBrowser } from "./components/PatternBrowser";
 import { useSidecar } from "./hooks/useSidecar";
 import { useLiveEvents } from "./hooks/useLiveEvents";
 import type { Group } from "./lib/deviceLayout";
+import type { Pattern } from "./lib/project";
 
 export default function App() {
   const { call } = useSidecar();
@@ -20,6 +22,8 @@ export default function App() {
   // Loaded from ProjectBrowser's "Read + load into pad grid" -- keyed by
   // "group:archivePad" to match assignmentsFromProject's shape there.
   const [assignmentsByProject, setAssignmentsByProject] = useState<Record<string, PadAssignment>>({});
+  const [patterns, setPatterns] = useState<Pattern[]>([]);
+  const [patternTimeSignature, setPatternTimeSignature] = useState<[number, number]>([4, 4]);
   const [globalError, setGlobalError] = useState("");
 
   // Transport/pad controls fire-and-forget (a UI that awaited every pad
@@ -97,9 +101,14 @@ export default function App() {
       <section className="panels">
         <ProjectBrowser
           onAssignmentsLoaded={(_projectNumber, assignments) => setAssignmentsByProject(assignments)}
+          onPatternsLoaded={(loadedPatterns, timeSignature) => {
+            setPatterns(loadedPatterns);
+            setPatternTimeSignature(timeSignature);
+          }}
         />
         <SampleBrowser />
         <BackupRestorePanel />
+        <PatternBrowser patterns={patterns} timeSignature={patternTimeSignature} />
       </section>
     </div>
   );

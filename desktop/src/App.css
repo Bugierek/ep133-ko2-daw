@@ -304,6 +304,75 @@ header h1 {
   gap: 16px;
 }
 
+.pattern-browser {
+  grid-column: 1 / -1;
+}
+
+.pattern-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.pattern-id {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.pattern-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.pattern-timeline {
+  position: relative;
+  height: 40px;
+  background: #000;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.bar-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+}
+
+.pattern-event {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  background: var(--playback);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+
+.pattern-automation-lane {
+  position: relative;
+  height: 24px;
+  margin-top: 4px;
+  background: #000;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.automation-point {
+  position: absolute;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+}
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);

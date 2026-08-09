@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSidecar } from "../hooks/useSidecar";
 import type { PadAssignment } from "./PadGrid";
+import type { Pattern } from "../lib/project";
 
 interface ProjectSummary {
   sizeBytes: number;
@@ -11,6 +12,7 @@ interface ProjectSummary {
 
 interface Props {
   onAssignmentsLoaded: (projectNumber: number, assignments: Record<string, PadAssignment>) => void;
+  onPatternsLoaded?: (patterns: Pattern[], timeSignature: [number, number]) => void;
 }
 
 // project.pads is a flat array of {group, pad, slot, ...}; the pad grid
@@ -28,7 +30,7 @@ function assignmentsFromProject(project: any, slotNames: Record<number, string>)
   return out;
 }
 
-export function ProjectBrowser({ onAssignmentsLoaded }: Props) {
+export function ProjectBrowser({ onAssignmentsLoaded, onPatternsLoaded }: Props) {
   const { call } = useSidecar();
   const [projectNumber, setProjectNumber] = useState(1);
   const [summary, setSummary] = useState<ProjectSummary | null>(null);
@@ -62,6 +64,11 @@ export function ProjectBrowser({ onAssignmentsLoaded }: Props) {
       }
 
       onAssignmentsLoaded(projectNumber, assignmentsFromProject(project, slotNames));
+      if (onPatternsLoaded) {
+        const cursor = project.currentScene ?? 1;
+        const scene = project.scenes?.[cursor - 1] ?? project.scenes?.[0];
+        onPatternsLoaded(project.patterns ?? [], scene?.timeSignature ?? [4, 4]);
+      }
       setStatus(`project ${projectNumber}: ${result.size} bytes`);
     } catch (err) {
       setStatus(`error: ${(err as Error).message}`);
