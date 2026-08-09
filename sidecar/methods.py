@@ -225,6 +225,97 @@ def upload_sound(slot, pcm_base64, acknowledge, *, name=None, samplerate=46875, 
     return result
 
 
+def backup_project(project_number, out_path=None, port_hint=None, product="ep133"):
+    """Composite: read a project + every sample it references, write a
+    self-contained .ppak. Same operation as scripts/backup_project.py, as
+    a single RPC call so the UI doesn't need to orchestrate read_project +
+    N x read_sound + zip-building itself -- reuses core/pak.py directly."""
+    _refuse_if_playing()
+    result = read_project(project_number, port_hint=port_hint, product=product)
+    project = result["project"]
+    tar_bytes = base64.b64decode(project["baseArchiveBase64"])
+    slots = sorted({pad["slot"] for pad in project["pads"] if pad["slot"] != 0})
+
+    samples = []
+    for slot in slots:
+        kwargs = {"product": product}
+        if port_hint:
+            kwargs["port_hint"] = port_hint
+        sound = device.read_sound(slot, **kwargs)
+        name = sound["metadata"].get("name") or sound["meta"].get("name") or f"slot{slot}"
+        samples.append({
+            "slot": slot, "name": name, "pcm_bytes": sound["pcm_bytes"],
+            "samplerate": sound["metadata"].get("samplerate", 46875),
+            "channels": sound["metadata"].get("channels", 1),
+        })
+
+    from core import pak
+    ppak_bytes = pak.build_ppak(project_number, tar_bytes, samples)
+
+    if out_path is None:
+        from datetime import datetime
+        out_path = str(_ROOT / "backups" / f"project-{project_number}-{datetime.now().strftime('%Y%m%dT%H%M%S')}.ppak")
+    out_file = Path(out_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_bytes(ppak_bytes)
+    return {"path": str(out_file), "sizeBytes": len(ppak_bytes), "sampleCount": len(samples)}
+
+
+def restore_ppak(ppak_path, project_number, acknowledge, *, allow_active_slot=False,
+                  allow_overwrite=False, skip_samples=False, port_hint=None, product="ep133"):
+    """Composite: unpack a .ppak and restore it -- samples first (so pads
+    have real audio behind them the instant the project activates, see
+    scripts/restore_ppak.py's docstring for the full ordering rationale),
+    then the project archive. Reuses upload_sound/write_project directly
+    (as Python calls, not re-serialized through the wire) so the safety
+    gates on each (acknowledge string, occupied-slot/active-slot refusal)
+    still apply exactly as they do when called individually."""
+    import zipfile
+
+    scripts_dir = str(_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from restore_ppak import _extract_slot_and_name, _wav_bytes_to_pcm  # noqa: E402
+
+    uploaded = []
+    with zipfile.ZipFile(ppak_path) as zf:
+        project_entries = [n for n in zf.namelist() if n.startswith("/projects/") and n.endswith(".tar")]
+        if not project_entries:
+            raise RpcError(INVALID_PARAMS, f"{ppak_path}: no /projects/*.tar entry found")
+        tar_bytes = zf.read(project_entries[0])
+
+        if not skip_samples:
+            sound_entries = [n for n in zf.namelist() if n.startswith("/sounds/") and n.lower().endswith(".wav")]
+            # One list_sounds() call up front rather than letting each
+            # upload_sound() call check occupancy itself -- avoids N
+            # redundant /sounds directory listings for N samples, and
+            # avoids deciding skip-vs-upload by string-matching an
+            # exception message (what this looked like before review).
+            kwargs = {"product": product}
+            if port_hint:
+                kwargs["port_hint"] = port_hint
+            client = device._client(**kwargs)
+            occupied = {int(node["id"]) for node in client.list_sounds()}
+            for entry_name in sound_entries:
+                slot, name = _extract_slot_and_name(entry_name)
+                if slot in occupied and not allow_overwrite:
+                    continue  # same skip-don't-fail behavior as the CLI version
+                pcm_bytes, samplerate, channels = _wav_bytes_to_pcm(zf.read(entry_name))
+                upload_sound(
+                    slot, base64.b64encode(pcm_bytes).decode("ascii"), f"UPLOAD SOUND {slot}",
+                    name=name, samplerate=samplerate, channels=channels,
+                    allow_overwrite=True,  # already checked above; skip the redundant internal re-check
+                    port_hint=port_hint, product=product,
+                )
+                uploaded.append(slot)
+
+    result = write_project(
+        project_number, base64.b64encode(tar_bytes).decode("ascii"), acknowledge,
+        allow_active_slot=allow_active_slot, port_hint=port_hint, product=product,
+    )
+    return {"uploadedSlots": uploaded, "project": result}
+
+
 def compile(doc, base_archive_base64=None):  # noqa: A001 - matches the plan's method name
     """Pure: JSON project doc -> TAR bytes, base64-encoded for the wire. No
     device I/O -- base_archive_base64, if given, is patch-mode's base
@@ -255,4 +346,6 @@ METHODS = {
     "compile": compile,
     "write_project": write_project,
     "upload_sound": upload_sound,
+    "backup_project": backup_project,
+    "restore_ppak": restore_ppak,
 }
