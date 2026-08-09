@@ -15,11 +15,15 @@ interface Props {
 
 // project.pads is a flat array of {group, pad, slot, ...}; the pad grid
 // wants it keyed by archive pad number per group, which this reshapes.
-function assignmentsFromProject(project: any): Record<string, PadAssignment> {
+// slotNames is a separate lookup (from list_sounds, called alongside --
+// the project itself only stores slot *numbers*, never sample names, see
+// README's "how it remembers which sample was loaded into a pad") so the
+// pad grid can show what's actually assigned, not just that something is.
+function assignmentsFromProject(project: any, slotNames: Record<number, string>): Record<string, PadAssignment> {
   const out: Record<string, PadAssignment> = {};
   for (const pad of project.pads ?? []) {
     if (pad.slot === 0) continue;
-    out[`${pad.group}:${pad.pad}`] = { slot: pad.slot };
+    out[`${pad.group}:${pad.pad}`] = { slot: pad.slot, name: slotNames[pad.slot] };
   }
   return out;
 }
@@ -45,7 +49,19 @@ export function ProjectBrowser({ onAssignmentsLoaded }: Props) {
         patternsWithEvents: patternsWithEvents.length,
         bpm: project.settings?.bpm ?? null,
       });
-      onAssignmentsLoaded(projectNumber, assignmentsFromProject(project));
+
+      // Sample names live in a separate device-wide library (list_sounds),
+      // never in the project itself -- best-effort: a project loads fine
+      // even if this lookup fails, just without names in the pad grid.
+      let slotNames: Record<number, string> = {};
+      try {
+        const sounds = await call<{ id: number; name: string }[]>("list_sounds");
+        slotNames = Object.fromEntries(sounds.map((s) => [s.id, s.name]));
+      } catch {
+        // non-fatal -- pad grid just shows slot numbers without names
+      }
+
+      onAssignmentsLoaded(projectNumber, assignmentsFromProject(project, slotNames));
       setStatus(`project ${projectNumber}: ${result.size} bytes`);
     } catch (err) {
       setStatus(`error: ${(err as Error).message}`);
@@ -54,20 +70,20 @@ export function ProjectBrowser({ onAssignmentsLoaded }: Props) {
     }
   }
 
-  async function backup() {
+  async function checkpoint() {
+    // Deliberately project-only (assignments/patterns/scenes/song, no
+    // sample audio) -- fast, and matches write_project's own recovery-copy
+    // convention ("read the target project first, keep the result"). For
+    // a full project+samples backup, see the Backup / Restore panel below
+    // (backup_project RPC method) -- this button is not a lesser version
+    // of that, it's the other of the two intentionally different backup
+    // modes (see docs/control-surface-design.md / README's "Two kinds of
+    // backup").
     setBusy(true);
-    setStatus(`backing up project ${projectNumber}... (this reads every referenced sample, can take a while)`);
+    setStatus(`checkpointing project ${projectNumber} (project-only, no samples)...`);
     try {
-      // Sample audio is read separately per slot -- see scripts/backup_project.py
-      // for the equivalent CLI flow; the UI just drives the same primitives
-      // (list_sounds is not yet wired here, so this triggers a project-only
-      // checkpoint for now, not a full .ppak -- see TODO below).
       const result = await call<any>("read_project", { project_number: projectNumber });
-      setStatus(
-        `project ${projectNumber} checkpointed (project-only, ${result.size} bytes). ` +
-          `Full .ppak backup (project + samples) isn't wired into the UI yet -- ` +
-          `use scripts/backup_project.py ${projectNumber} for that.`,
-      );
+      setStatus(`project ${projectNumber} checkpointed: ${result.size} bytes (project-only, no samples)`);
     } catch (err) {
       setStatus(`error: ${(err as Error).message}`);
     } finally {
@@ -89,8 +105,8 @@ export function ProjectBrowser({ onAssignmentsLoaded }: Props) {
         <button disabled={busy} onClick={readProject}>
           Read + load into pad grid
         </button>
-        <button disabled={busy} onClick={backup}>
-          Checkpoint
+        <button disabled={busy} onClick={checkpoint}>
+          Checkpoint (project only)
         </button>
       </div>
       {summary && (
