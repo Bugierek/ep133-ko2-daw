@@ -291,7 +291,14 @@ def restore_ppak(ppak_path, project_number, acknowledge, *, allow_active_slot=Fa
     then the project archive. Reuses upload_sound/write_project directly
     (as Python calls, not re-serialized through the wire) so the safety
     gates on each (acknowledge string, occupied-slot/active-slot refusal)
-    still apply exactly as they do when called individually."""
+    still apply exactly as they do when called individually.
+
+    Explicit _refuse_if_playing() call up front, not just inherited from
+    upload_sound/write_project: the occupied-slot check below talks to the
+    device directly (client.list_sounds()) before either of those ever
+    runs, bypassing their guards entirely if this method didn't have its
+    own -- caught on review, not from an incident."""
+    _refuse_if_playing()
     import zipfile
 
     scripts_dir = str(_ROOT / "scripts")

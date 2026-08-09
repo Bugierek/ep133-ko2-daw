@@ -39,6 +39,21 @@ class CompositeMethodTest(unittest.TestCase):
         lm._transport_running = False
         lm._device_clock_running = False
 
+    def test_restore_ppak_refuses_while_playing(self):
+        """Regression test: restore_ppak originally had no _refuse_if_playing()
+        of its own, relying entirely on upload_sound/write_project's internal
+        checks -- but its own occupied-slot lookup (client.list_sounds())
+        runs before either of those and bypassed the guard completely. If
+        this test used a real device, that call alone could wedge it while
+        playing, before ever reaching a guarded call. Uses an obviously
+        nonexistent path -- if the guard didn't fire first, this would raise
+        a file-not-found error instead of the expected RpcError, which is
+        exactly the kind of thing this test is here to catch."""
+        lm._transport_running = True
+        with self.assertRaises(RpcError) as ctx:
+            methods.restore_ppak("/nonexistent/path.ppak", 9, "WRITE PROJECT 9")
+        self.assertIn("transport is running", ctx.exception.message)
+
     def test_backup_project_refuses_while_playing(self):
         lm._transport_running = True
         with self.assertRaises(RpcError) as ctx:
