@@ -304,8 +304,69 @@ header h1 {
   gap: 16px;
 }
 
-.pattern-browser {
+.pattern-browser,
+.scene-browser {
   grid-column: 1 / -1;
+}
+
+.scene-caveat {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.scene-table {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 200px;
+  overflow-y: auto;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.scene-row {
+  display: grid;
+  grid-template-columns: 48px repeat(4, 1fr) 48px;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+
+.scene-row.scene-header {
+  color: var(--text-muted);
+  text-transform: uppercase;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.scene-row.cursor {
+  background: rgba(224, 86, 47, 0.15);
+  color: var(--accent);
+}
+
+.cursor-marker {
+  color: var(--accent);
+}
+
+.song-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.song-label {
+  color: var(--text-muted);
+}
+
+.song-entry {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 6px;
 }
 
 .pattern-header {

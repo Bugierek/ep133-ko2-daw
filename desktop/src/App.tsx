@@ -8,10 +8,11 @@ import { ProjectBrowser } from "./components/ProjectBrowser";
 import { SampleBrowser } from "./components/SampleBrowser";
 import { BackupRestorePanel } from "./components/BackupRestorePanel";
 import { PatternBrowser } from "./components/PatternBrowser";
+import { SceneBrowser } from "./components/SceneBrowser";
 import { useSidecar } from "./hooks/useSidecar";
 import { useLiveEvents } from "./hooks/useLiveEvents";
 import type { Group } from "./lib/deviceLayout";
-import type { Pattern } from "./lib/project";
+import type { Pattern, Scene } from "./lib/project";
 
 export default function App() {
   const { call } = useSidecar();
@@ -24,6 +25,9 @@ export default function App() {
   const [assignmentsByProject, setAssignmentsByProject] = useState<Record<string, PadAssignment>>({});
   const [patterns, setPatterns] = useState<Pattern[]>([]);
   const [patternTimeSignature, setPatternTimeSignature] = useState<[number, number]>([4, 4]);
+  const [scenes, setScenes] = useState<Scene[]>([]);
+  const [currentScene, setCurrentScene] = useState<number | undefined>(undefined);
+  const [song, setSong] = useState<number[] | undefined>(undefined);
   const [globalError, setGlobalError] = useState("");
 
   // Transport/pad controls fire-and-forget (a UI that awaited every pad
@@ -105,10 +109,16 @@ export default function App() {
             setPatterns(loadedPatterns);
             setPatternTimeSignature(timeSignature);
           }}
+          onScenesLoaded={(loadedScenes, loadedCurrentScene, loadedSong) => {
+            setScenes(loadedScenes);
+            setCurrentScene(loadedCurrentScene);
+            setSong(loadedSong);
+          }}
         />
         <SampleBrowser />
         <BackupRestorePanel />
         <PatternBrowser patterns={patterns} timeSignature={patternTimeSignature} />
+        <SceneBrowser scenes={scenes} currentScene={currentScene} song={song} />
       </section>
     </div>
   );
